@@ -261,9 +261,16 @@
       document.getElementById('customDesc').value += ` (約${dist}km 概算)`;
     }
 
+    // 日本時間の現在時刻を YYYY-MM-DDTHH:MM:SS 形式で取得（NAVITIME必須パラメータ用）
+    function getFormattedNowJST() {
+      const now = new Date();
+      const jst = new Date(now.getTime() + (now.getTimezoneOffset() + 540) * 60000);
+      const pad = n => String(n).padStart(2, '0');
+      return `${jst.getFullYear()}-${pad(jst.getMonth() + 1)}-${pad(jst.getDate())}T${pad(jst.getHours())}:${pad(jst.getMinutes())}:00`;
+    }
+
     // 駅名からNAVITIMEの駅ノードIDを取得する関数
     async function getStationId(stationName, apiKey) {
-      // 末尾に「駅」がついていたら取り除く
       const cleanName = stationName.replace(/駅$/, '');
       const url = `https://navitime-transport.p.rapidapi.com/transport_node?word=${encodeURIComponent(cleanName)}`;
       const res = await fetch(url, {
@@ -273,7 +280,8 @@
         }
       });
       if (!res.ok) {
-        throw new Error(`駅検索APIエラー (${res.status}): RapidAPIの「NAVITIME Transport」への無料購読（Subscribe）が必要です`);
+        const errBody = await res.text();
+        throw new Error(`駅検索APIエラー (${res.status}): ${errBody}`);
       }
       const data = await res.json();
       if (data.items && data.items.length > 0) {
@@ -321,12 +329,24 @@
           return;
         }
 
-        // 2. 取得したノードIDで経路検索を実行
+        // 2. 必須の出発日時(start_time)と正しいパラメータで経路検索を実行
         const isTicket = document.querySelector('input[name="fareType"]:checked').value === 'ticket';
         const expressOk = document.getElementById('expressOk').checked;
-        const unuseParam = expressOk ? '' : '&unuse=superexpress_train.express_train.liner';
+        const startTime = getFormattedNowJST();
 
-        const url = `https://navitime-route-totalnavi.p.rapidapi.com/route_transit?start=${startId}&goal=${goalId}&limit=3${unuseParam}`;
+        const params = new URLSearchParams({
+          start: startId,
+          goal: goalId,
+          start_time: startTime,
+          limit: '3'
+        });
+
+        // 特急を除外する場合のNAVITIME正式指定値
+        if (!expressOk) {
+          params.append('unuse', 'superexpress_train.sleeper_limitedexpress.limitedexpress.express');
+        }
+
+        const url = `https://navitime-route-totalnavi.p.rapidapi.com/route_transit?${params.toString()}`;
         const res = await fetch(url, {
           headers: {
             'X-RapidAPI-Key': apiKey,
@@ -335,7 +355,8 @@
         });
 
         if (!res.ok) {
-          throw new Error(`経路検索APIエラー (${res.status}): RapidAPIで「NAVITIME Route Totalnavi」の無料購読(Subscribe)が完了しているか確認してください`);
+          const errText = await res.text();
+          throw new Error(`経路検索APIエラー (${res.status}): ${errText}`);
         }
 
         const data = await res.json();
@@ -376,7 +397,7 @@
           container.innerHTML = '<div style="font-size:0.85rem; color:var(--text-sub);">指定条件での経路が見つかりませんでした。</div>';
         }
       } catch (err) {
-        container.innerHTML = `<div style="font-size:0.8rem; color:#b91c1c; background:#fee2e2; padding:8px; border-radius:4px;">${err.message}</div>`;
+        container.innerHTML = `<div style="font-size:0.8rem; color:#b91c1c; background:#fee2e2; padding:8px; border-radius:4px; word-break:break-all;">${err.message}</div>`;
       }
     }
 
