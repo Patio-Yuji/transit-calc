@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>実費交通費精算・請求データ作成</title>
+  <style>
+    :root {
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --bg: #f8fafc;
+      --card-bg: #ffffff;
+      --text: #1e293b;
+      --text-sub: #64748b;
+      --border: #e2e8f0;
+      --accent: #10b981;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Meiryo", sans-serif; }
+    body { background-color: var(--bg); color: var(--text); padding: 12px; line-height: 1.5; }
+    .container { max-width: 1200px; margin: 0 auto; display: grid; grid-template-columns: 1fr; gap: 16px; }
+    @media (min-width: 900px) {
+      .container { grid-template-columns: 420px 1fr; align-items: start; }
+    }
+    .card { background: var(--card-bg); border-radius: 10px; border: 1px solid var(--border); padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); margin-bottom: 16px; }
+    h1 { font-size: 1.25rem; font-weight: bold; margin-bottom: 8px; color: #0f172a; }
+    h2 { font-size: 1rem; font-weight: 600; margin-bottom: 12px; border-bottom: 2px solid var(--border); padding-bottom: 6px; }
+    .form-group { margin-bottom: 12px; }
+    label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 4px; color: var(--text); }
+    input[type="text"], input[type="number"], select { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 0.95rem; }
+    input:focus, select:focus { outline: none; border-color: var(--primary); }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .tabs { display: flex; border-bottom: 2px solid var(--border); margin-bottom: 12px; }
+    .tab { flex: 1; text-align: center; padding: 8px; cursor: pointer; font-size: 0.9rem; font-weight: 600; color: var(--text-sub); }
+    .tab.active { color: var(--primary); border-bottom: 2px solid var(--primary); margin-bottom: -2px; }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; width: 100%; padding: 9px 12px; border: none; border-radius: 6px; font-size: 0.9rem; font-weight: 600; cursor: pointer; transition: 0.2s; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-success { background: var(--accent); color: #fff; }
+    .btn-sm { padding: 4px 8px; font-size: 0.8rem; width: auto; }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .check-group { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; margin-top: 6px; }
+    .radio-group { display: flex; gap: 12px; margin-top: 4px; font-size: 0.85rem; }
+    .route-candidate { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin-top: 8px; display: flex; justify-content: space-between; align-items: center; background: #f1f5f9; font-size: 0.85rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; margin-bottom: 12px; }
+    th, td { padding: 8px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { background: #f8fafc; font-weight: 600; }
+    .text-right { text-align: right; }
+    .summary-box { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 12px; margin-top: 12px; }
+    .summary-line { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 0.9rem; }
+    .summary-line.total { font-size: 1.15rem; font-weight: bold; color: var(--primary); border-top: 1px dashed #93c5fd; padding-top: 6px; margin-top: 6px; }
+    textarea { width: 100%; height: 160px; font-family: monospace; font-size: 0.85rem; padding: 8px; border: 1px solid var(--border); border-radius: 6px; resize: vertical; }
+    .api-accordion { font-size: 0.8rem; color: var(--text-sub); margin-bottom: 12px; cursor: pointer; text-decoration: underline; }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <!-- 左カラム: 入力フォーム -->
+    <div>
+      <div class="card">
+        <h1>交通費精算・請求データ作成</h1>
+        <div class="api-accordion" onclick="toggleApiSettings()">⚙ RapidAPI 設定（開く/閉じる）</div>
+        <div id="apiSettings" style="display: none; margin-bottom: 12px; padding: 8px; background: #f1f5f9; border-radius: 6px;">
+          <label>RapidAPI NAVITIME Key:</label>
+          <input type="text" id="apiKey" placeholder="キーを入力（空欄でも手動登録可能）">
+          <button class="btn btn-primary btn-sm" style="margin-top: 6px;" onclick="saveApiKey()">保存</button>
+        </div>
+
+        <div class="form-group">
+          <label>キャスト名 / 対象者</label>
+          <input type="text" id="castName" value="パティオ（梅野せんり）" placeholder="例: パティオ（梅野せんり）">
+        </div>
+
+        <div class="tabs">
+          <div class="tab active" onclick="switchTab('train')">電車代（乗換検索）</div>
+          <div class="tab" onclick="switchTab('taxi')">タクシー・その他</div>
+        </div>
+
+        <!-- タブ1: 電車代 -->
+        <div id="trainTab" class="tab-content active">
+          <div class="row-2">
+            <div class="form-group">
+              <label>出発駅</label>
+              <input type="text" id="depStation" value="白金高輪" placeholder="例: 白金高輪">
+            </div>
+            <div class="form-group">
+              <label>到着駅</label>
+              <input type="text" id="arrStation" value="宗道" placeholder="例: 宗道">
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label>運賃区分</label>
+            <div class="radio-group">
+              <label><input type="radio" name="fareType" value="ticket" checked> 切符運賃（高め）</label>
+              <label><input type="radio" name="fareType" value="ic"> IC運賃</label>
+            </div>
+          </div>
+
+          <div class="check-group">
+            <input type="checkbox" id="expressOk">
+            <label for="expressOk" style="margin:0; font-weight:normal;">特急・新幹線・有料列車の利用を許可</label>
+          </div>
+          <div class="check-group" style="margin-bottom: 12px;">
+            <input type="checkbox" id="roundTrip">
+            <label for="roundTrip" style="margin:0; font-weight:normal;">往復として計算・登録する</label>
+          </div>
+
+          <button class="btn btn-primary" onclick="searchTrainRoute()">経路・金額を検索</button>
+
+          <!-- 検索結果候補 -->
+          <div id="routeResults" style="margin-top: 10px;"></div>
+
+          <div style="margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--border);">
+            <label style="font-size:0.8rem; color:var(--text-sub);">※API未設定または手動で運賃を即追加する場合:</label>
+            <div class="row-2">
+              <input type="number" id="manualTrainFare" placeholder="税込運賃 (円)">
+              <button class="btn btn-sm btn-success" onclick="addManualTrain()">手動で追加</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- タブ2: タクシー・その他 -->
+        <div id="taxiTab" class="tab-content">
+          <div class="form-group">
+            <label>区分</label>
+            <select id="customType">
+              <option value="タクシー代">タクシー代</option>
+              <option value="電車代">電車代</option>
+              <option value="バス代">バス代</option>
+              <option value="その他実費">その他実費</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>区間・内容・内訳</label>
+            <input type="text" id="customDesc" value="宗道駅⇔筑波サーキット" placeholder="例: 宗道駅⇔筑波サーキット">
+          </div>
+          <div class="form-group">
+            <label>日付・備考（任意）</label>
+            <input type="text" id="customDate" value="11/7(土)" placeholder="例: 11/7(土) 3,100円＋4,100円">
+          </div>
+          <div class="form-group">
+            <label>税込金額 (円)</label>
+            <input type="number" id="customAmount" value="7200" placeholder="7200">
+          </div>
+
+          <div style="background:#f1f5f9; padding:8px; border-radius:6px; margin-bottom: 12px;">
+            <label style="font-size:0.8rem;">タクシー代の概算シミュレーター</label>
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <input type="number" id="taxiDistance" placeholder="概算距離 (km)" value="10" style="width: 120px;">
+              <span style="font-size:0.85rem;">km</span>
+              <button class="btn btn-sm" style="background:#475569; color:#fff;" onclick="calcTaxiEstimate()">概算計算</button>
+            </div>
+          </div>
+
+          <button class="btn btn-primary" onclick="addCustomItem()">この実費を明細に追加 ＋</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右カラム: 明細一覧 & 合計 & 請求テキスト出力 -->
+    <div>
+      <div class="card">
+        <h2>登録明細一覧</h2>
+        <div style="overflow-x: auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>対象 / 日付</th>
+                <th>区分</th>
+                <th>区間・内容</th>
+                <th class="text-right">税込金額</th>
+                <th class="text-right">税抜(参考)</th>
+                <th style="width: 40px;"></th>
+              </tr>
+            </thead>
+            <tbody id="itemTableBody">
+              <!-- JSで動的生成 -->
+            </tbody>
+          </table>
+        </div>
+
+        <button class="btn btn-sm btn-danger" style="margin-bottom: 12px;" onclick="clearAllItems()">明細をすべてクリア</button>
+
+        <!-- インボイス対応 合計計算エリア -->
+        <div class="summary-box">
+          <div class="summary-line">
+            <span>合計件数:</span>
+            <span id="summaryCount">0 件</span>
+          </div>
+          <div class="summary-line">
+            <span>税抜合計 (インボイス算出):</span>
+            <span id="summaryTaxEx">0 円</span>
+          </div>
+          <div class="summary-line">
+            <span>消費税額 (10% 対象 / 端数切捨て):</span>
+            <span id="summaryTax">0 円</span>
+          </div>
+          <div class="summary-line total">
+            <span>ご請求総合計 (税込):</span>
+            <span id="summaryTaxIn">0 円</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>請求用テキスト生成（ワンクリックコピー）</h2>
+        <textarea id="outputText" readonly placeholder="明細を登録するとここに請求用テキストが整形されて表示されます。"></textarea>
+        <button class="btn btn-success" style="margin-top: 8px;" onclick="copyOutputText()">📋 請求テキストをコピー</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // 状態管理
+    let items = JSON.parse(localStorage.getItem('transit_items') || '[]');
+
+    window.onload = function() {
+      const savedKey = localStorage.getItem('rapidapi_key');
+      if (savedKey) document.getElementById('apiKey').value = savedKey;
+      renderTable();
+    };
+
+    function toggleApiSettings() {
+      const el = document.getElementById('apiSettings');
+      el.style.display = el.style.display === 'none' ? 'block' : 'none';
+    }
+
+    function saveApiKey() {
+      const key = document.getElementById('apiKey').value.trim();
+      localStorage.setItem('rapidapi_key', key);
+      alert('APIキーをブラウザに保存しました。');
+      toggleApiSettings();
+    }
+
+    function switchTab(type) {
+      document.querySelectorAll('.tab').forEach((t, i) => {
+        t.classList.toggle('active', (type === 'train' && i === 0) || (type === 'taxi' && i === 1));
+      });
+      document.getElementById('trainTab').classList.toggle('active', type === 'train');
+      document.getElementById('taxiTab').classList.toggle('active', type === 'taxi');
+    }
+
+    // タクシー概算計算（全国標準基準: 初乗り約1km 500円 + 約255mごとに100円）
+    function calcTaxiEstimate() {
+      const dist = parseFloat(document.getElementById('taxiDistance').value);
+      if (isNaN(dist) || dist <= 0) {
+        alert('正しい距離（km）を入力してください');
+        return;
+      }
+      let fare = 500;
+      if (dist > 1.0) {
+        const extraMeters = (dist - 1.0) * 1000;
+        const extraUnits = Math.ceil(extraMeters / 255);
+        fare += extraUnits * 100;
+      }
+      document.getElementById('customAmount').value = fare;
+      document.getElementById('customDesc').value += ` (約${dist}km 概算)`;
+    }
+
+    // 電車経路検索
+    async function searchTrainRoute() {
+      const dep = document.getElementById('depStation').value.trim();
+      const arr = document.getElementById('arrStation').value.trim();
+      const apiKey = localStorage.getItem('rapidapi_key');
+      const container = document.getElementById('routeResults');
+      container.innerHTML = '検索中...';
+
+      if (!dep || !arr) {
+        alert('出発駅と到着駅を入力してください。');
+        container.innerHTML = '';
+        return;
+      }
+
+      // APIキー未登録時のフォールバック案内
+      if (!apiKey) {
+        container.innerHTML = `
+          <div style="font-size:0.8rem; color:#b91c1c; padding:6px; background:#fee2e2; border-radius:4px;">
+            RapidAPIキーが未登録です。設定画面からキーを保存するか、下の「手動で追加」をご利用ください。
+          </div>
+        `;
+        return;
+      }
+
+      try {
+        const isTicket = document.querySelector('input[name="fareType"]:checked').value === 'ticket';
+        const expressOk = document.getElementById('expressOk').checked;
+
+        // NAVITIME Route API 呼び出し
+        const url = `https://navitime-route-totalnavi.p.rapidapi.com/route_transit?start=${encodeURIComponent(dep)}&goal=${encodeURIComponent(arr)}&limit=3`;
+        const res = await fetch(url, {
+          headers: {
+            'X-RapidAPI-Key': apiKey,
+            'X-RapidAPI-Host': 'navitime-route-totalnavi.p.rapidapi.com'
+          }
+        });
+        const data = await res.json();
+
+        container.innerHTML = '';
+        if (data.items && data.items.length > 0) {
+          data.items.forEach((item, index) => {
+            const summary = item.summary;
+            let fare = isTicket ? (summary.move.fare.ticket || summary.move.fare.unit) : (summary.move.fare.ic || summary.move.fare.unit);
+            
+            // 特急料金を含めるか
+            if (expressOk && summary.move.charge) {
+              fare += summary.move.charge;
+            }
+
+            const div = document.createElement('div');
+            div.className = 'route-candidate';
+            div.innerHTML = `
+              <div>
+                <strong>候補 ${index + 1}</strong> (${Math.round(summary.move.time)}分) - <strong>${fare.toLocaleString()}円</strong>
+              </div>
+              <button class="btn btn-sm btn-primary" onclick="addSearchedTrain('${dep}', '${arr}', ${fare})">追加</button>
+            `;
+            container.appendChild(div);
+          });
+        } else {
+          container.innerHTML = '<div style="font-size:0.85rem; color:var(--text-sub);">経路が見つかりませんでした。駅名をご確認ください。</div>';
+        }
+      } catch (err) {
+        container.innerHTML = `<div style="font-size:0.8rem; color:var(--danger);">検索エラー: ${err.message}</div>`;
+      }
+    }
+
+    function addSearchedTrain(dep, arr, fare) {
+      const isRound = document.getElementById('roundTrip').checked;
+      const cast = document.getElementById('castName').value.trim() || '未指定';
+      const actualFare = isRound ? fare * 2 : fare;
+      const desc = isRound ? `（${dep}駅⇔${arr}駅）往復` : `（${dep}駅→${arr}駅）`;
+
+      addItem({
+        cast: cast,
+        type: '電車代',
+        desc: desc,
+        taxIn: actualFare,
+        date: ''
+      });
+      document.getElementById('routeResults').innerHTML = '';
+    }
+
+    function addManualTrain() {
+      const dep = document.getElementById('depStation').value.trim();
+      const arr = document.getElementById('arrStation').value.trim();
+      const fare = parseInt(document.getElementById('manualTrainFare').value, 10);
+      const isRound = document.getElementById('roundTrip').checked;
+      const cast = document.getElementById('castName').value.trim() || '未指定';
+
+      if (isNaN(fare) || fare <= 0) {
+        alert('有効な運賃を入力してください。');
+        return;
+      }
+      const actualFare = isRound ? fare * 2 : fare;
+      const desc = isRound ? `（${dep}駅⇔${arr}駅）往復` : `（${dep}駅→${arr}駅）`;
+
+      addItem({
+        cast: cast,
+        type: '電車代',
+        desc: desc,
+        taxIn: actualFare,
+        date: ''
+      });
+      document.getElementById('manualTrainFare').value = '';
+    }
+
+    function addCustomItem() {
+      const cast = document.getElementById('castName').value.trim() || '未指定';
+      const type = document.getElementById('customType').value;
+      const desc = document.getElementById('customDesc').value.trim();
+      const date = document.getElementById('customDate').value.trim();
+      const amount = parseInt(document.getElementById('customAmount').value, 10);
+
+      if (isNaN(amount) || amount <= 0) {
+        alert('有効な金額を入力してください。');
+        return;
+      }
+
+      addItem({
+        cast: cast,
+        type: type,
+        desc: desc,
+        taxIn: amount,
+        date: date
+      });
+    }
+
+    function addItem(item) {
+      items.push(item);
+      saveItems();
+      renderTable();
+    }
+
+    function removeItem(index) {
+      items.splice(index, 1);
+      saveItems();
+      renderTable();
+    }
+
+    function clearAllItems() {
+      if (confirm('登録した明細をすべて削除しますか？')) {
+        items = [];
+        saveItems();
+        renderTable();
+      }
+    }
+
+    function saveItems() {
+      localStorage.setItem('transit_items', JSON.stringify(items));
+    }
+
+    // テーブル描画 & インボイス計算
+    function renderTable() {
+      const tbody = document.getElementById('itemTableBody');
+      tbody.innerHTML = '';
+
+      let totalTaxIn = 0;
+
+      items.forEach((item, index) => {
+        totalTaxIn += item.taxIn;
+        const taxEx = Math.round(item.taxIn / 1.1);
+
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><strong>${item.cast}</strong><br><small style="color:var(--text-sub);">${item.date || ''}</small></td>
+          <td>${item.type}</td>
+          <td>${item.desc}</td>
+          <td class="text-right">${item.taxIn.toLocaleString()}円</td>
+          <td class="text-right" style="color:var(--text-sub);">${taxEx.toLocaleString()}円</td>
+          <td class="text-right"><button class="btn btn-sm btn-danger" onclick="removeItem(${index})">×</button></td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      // インボイス基準の一括消費税計算
+      // 消費税額 = 税込合計 × 10 / 110 (端数切捨て)
+      const totalTax = Math.floor(totalTaxIn * 10 / 110);
+      const totalTaxEx = totalTaxIn - totalTax;
+
+      document.getElementById('summaryCount').innerText = `${items.length} 件`;
+      document.getElementById('summaryTaxIn').innerText = `${totalTaxIn.toLocaleString()} 円`;
+      document.getElementById('summaryTax').innerText = `${totalTax.toLocaleString()} 円`;
+      document.getElementById('summaryTaxEx').innerText = `${totalTaxEx.toLocaleString()} 円`;
+
+      generateFormattedText(totalTaxIn, totalTaxEx);
+    }
+
+    // 請求書貼り付け用テキスト自動生成
+    function generateFormattedText(totalTaxIn, totalTaxEx) {
+      if (items.length === 0) {
+        document.getElementById('outputText').value = '';
+        return;
+      }
+
+      // キャスト別、タクシー別にグループ化
+      const castGroups = {};
+      const taxiItems = [];
+
+      items.forEach(item => {
+        if (item.type === 'タクシー代') {
+          taxiItems.push(item);
+        } else {
+          if (!castGroups[item.cast]) castGroups[item.cast] = [];
+          castGroups[item.cast].push(item);
+        }
+      });
+
+      let text = '';
+
+      // キャスト別電車代出力
+      for (const [cast, list] of Object.entries(castGroups)) {
+        text += `${cast}\n`;
+        let castTotalIn = 0;
+
+        list.forEach(item => {
+          castTotalIn += item.taxIn;
+          const ex = Math.round(item.taxIn / 1.1);
+          text += `${item.type}${item.desc} ${item.taxIn.toLocaleString()}円（税抜${ex.toLocaleString()}円）\n`;
+        });
+
+        const castEx = Math.round(castTotalIn / 1.1);
+        text += `合計 ${castTotalIn.toLocaleString()}円（税抜${castEx.toLocaleString()}円）\n\n`;
+      }
+
+      // タクシー代出力
+      if (taxiItems.length > 0) {
+        text += `【タクシー代 内訳】※概算\n`;
+        let taxiTotalIn = 0;
+        taxiItems.forEach(item => {
+          taxiTotalIn += item.taxIn;
+          const prefix = item.date ? `${item.date} ` : '';
+          text += `${prefix}${item.desc} ${item.taxIn.toLocaleString()}円\n`;
+        });
+        const taxiEx = Math.round(taxiTotalIn / 1.1);
+        text += `合計 ${taxiTotalIn.toLocaleString()}円（税抜き${taxiEx.toLocaleString()}円）\n\n`;
+      }
+
+      // 総合計（インボイス計算）
+      text += `----------------------------------------\n`;
+      text += `交通費合計 ${totalTaxIn.toLocaleString()}円（税抜${totalTaxEx.toLocaleString()}円）`;
+
+      document.getElementById('outputText').value = text;
+    }
+
+    function copyOutputText() {
+      const textarea = document.getElementById('outputText');
+      if (!textarea.value) {
+        alert('コピーする内容がありません。');
+        return;
+      }
+      textarea.select();
+      navigator.clipboard.writeText(textarea.value).then(() => {
+        alert('請求用テキストをクリップボードにコピーしました！');
+      });
+    }
+  </script>
+</body>
+</html>
