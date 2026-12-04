@@ -56,6 +56,7 @@
     .summary-line.total { font-size: 1.15rem; font-weight: bold; color: var(--primary); border-top: 1px dashed #93c5fd; padding-top: 6px; margin-top: 6px; }
     textarea { width: 100%; height: 160px; font-family: monospace; font-size: 0.85rem; padding: 8px; border: 1px solid var(--border); border-radius: 6px; resize: vertical; }
     .api-accordion { font-size: 0.8rem; color: var(--text-sub); margin-bottom: 12px; cursor: pointer; text-decoration: underline; }
+    pre.debug-box { background: #1e293b; color: #f8fafc; padding: 8px; border-radius: 6px; font-size: 0.7rem; max-height: 200px; overflow: auto; margin-top: 8px; white-space: pre-wrap; word-break: break-all; }
   </style>
 </head>
 <body>
@@ -235,6 +236,7 @@
   <script>
     // 状態管理
     let items = JSON.parse(localStorage.getItem('transit_items') || '[]');
+    let lastApiResponse = null;
 
     window.onload = function() {
       const savedKey = localStorage.getItem('rapidapi_key');
@@ -326,44 +328,99 @@
       return null;
     }
 
-    // NAVITIMEのレスポンス構造から基本運賃（乗車券）を抽出する
-    function extractBaseFare(fareObj, isTicket) {
-      if (!fareObj) return 0;
-      if (typeof fareObj === 'number') return fareObj;
-      if (isTicket) {
-        return fareObj.ticket ?? fareObj.unit_0 ?? fareObj.unit ?? fareObj.ic_0 ?? fareObj.ic ?? 0;
-      } else {
-        return fareObj.ic ?? fareObj.ic_0 ?? fareObj.unit_0 ?? fareObj.unit ?? fareObj.ticket ?? 0;
-      }
-    }
+    // NAVITIMEのあらゆる構造から「基本運賃」と「特急・特別料金」を正確に分離・抽出する関数
+    function calculateNavitimeTotalFare(routeItem, isTicket) {
+      const summary = routeItem.summary || {};
+      const moveSummary = summary.move || {};
+      let baseFare = 0;
+      let expressCharge = 0;
 
-    // NAVITIMEのレスポンス構造から特急券・新幹線特急料金・グリーン料金等をすべて抽出する
-    function extractExpressCharge(chargeObj, isTicket) {
-      if (!chargeObj) return 0;
-      if (typeof chargeObj === 'number') return chargeObj;
-      
-      // サマリーやセクション内の料金オブジェクトから代表値または合算値を取得
-      let totalCharge = 0;
-      // パターン1: ticket / ic / unit キーが存在する場合
-      if (chargeObj.ticket !== undefined || chargeObj.ic !== undefined || chargeObj.unit !== undefined) {
-        return isTicket
-          ? (chargeObj.ticket ?? chargeObj.unit ?? chargeObj.ic ?? 0)
-          : (chargeObj.ic ?? chargeObj.unit ?? chargeObj.ticket ?? 0);
+      // 1. 基本運賃（乗車券）の取得
+      const getBase = (obj) => {
+        if (!obj) return 0;
+        if (typeof obj === 'number') return obj;
+        if (isTicket) {
+          return obj.ticket ?? obj.unit_0 ?? obj.unit ?? obj.ic_0 ?? obj.ic ?? 0;
+        } else {
+          return obj.ic ?? obj.ic_0 ?? obj.unit_0 ?? obj.unit ?? obj.ticket ?? 0;
+        }
+      };
+
+      baseFare = getBase(moveSummary.fare);
+      if (baseFare === 0 && Array.isArray(routeItem.sections)) {
+        routeItem.sections.forEach(sec => {
+          if (sec.type === 'move') baseFare += getBase(sec.fare);
+        });
       }
-      // パターン2: 列車種別ごとのキー（superexpress_train, express_train, reserved, non_reserved など）が入っている場合
-      for (const [key, val] of Object.entries(chargeObj)) {
-        if (typeof val === 'number') {
-          totalCharge += val;
-        } else if (val && typeof val === 'object') {
-          // 指定席(reserved)と自由席(non_reserved)がある場合は指定席（または標準）を採用
-          if (val.reserved !== undefined || val.non_reserved !== undefined) {
-            totalCharge += (val.reserved ?? val.non_reserved ?? 0);
-          } else {
-            totalCharge += extractBaseFare(val, isTicket);
+
+      // 2. 特急・新幹線・特別料金の取得
+      // NAVITIMEは fare の中の express / superexpress / reserved 等、または charge に料金を入れる
+      const extractChargeFromAnyObj = (obj) => {
+        if (!obj || typeof obj !== 'object') return 0;
+        let sum = 0;
+        // 特急料金が入り得る代表的なキー群
+        const expressKeys = ['superexpress', 'express', 'limited_express', 'reserved', 'non_reserved', 'liner', 'green', 'charge'];
+        for (const key of expressKeys) {
+          if (obj[key] !== undefined && obj[key] !== null) {
+            const val = obj[key];
+            if (typeof val === 'number') {
+              sum += val;
+            } else if (typeof val === 'object') {
+              // reserved(指定席)とnon_reserved(自由席)の両方がある場合は指定席を優先して1つだけ足す
+              if (val.reserved !== undefined || val.non_reserved !== undefined) {
+                sum += Number(val.reserved ?? val.non_reserved ?? 0);
+              } else {
+                sum += Number(getBase(val));
+              }
+            }
           }
         }
+        return sum;
+      };
+
+      // まずサマリーの fare と charge から探す
+      expressCharge += extractChargeFromAnyObj(moveSummary.fare);
+      if (typeof moveSummary.charge === 'number') {
+        expressCharge += moveSummary.charge;
+      } else {
+        expressCharge += extractChargeFromAnyObj(moveSummary.charge);
       }
-      return totalCharge;
+
+      // サマリーで0だった場合は各移動区間（sections）の fare と charge を合算する
+      if (expressCharge === 0 && Array.isArray(routeItem.sections)) {
+        routeItem.sections.forEach(sec => {
+          if (sec.type === 'move') {
+            expressCharge += extractChargeFromAnyObj(sec.fare);
+            if (typeof sec.charge === 'number') {
+              expressCharge += sec.charge;
+            } else {
+              expressCharge += extractChargeFromAnyObj(sec.charge);
+            }
+          }
+        });
+      }
+
+      // 3. fare_detail 配列が存在する場合のフォールバック（NAVITIME詳細運賃構造）
+      if (expressCharge === 0 && Array.isArray(moveSummary.fare_detail)) {
+        moveSummary.fare_detail.forEach(detail => {
+          if (detail.type && detail.type !== 'fare' && detail.type !== 'basic') {
+            expressCharge += Number(detail.fare ?? detail.price ?? detail.amount ?? 0);
+          }
+        });
+      }
+
+      return {
+        baseFare: Math.round(baseFare),
+        expressCharge: Math.round(expressCharge),
+        totalFare: Math.round(baseFare + expressCharge)
+      };
+    }
+
+    function toggleDebugBox() {
+      const box = document.getElementById('debugDataBox');
+      if (box) {
+        box.style.display = box.style.display === 'none' ? 'block' : 'none';
+      }
     }
 
     // 電車経路検索
@@ -407,7 +464,7 @@
           return;
         }
 
-        // 2. 経路検索を実行
+        // 2. 経路検索を実行（fare_type=detail で特急料金明細を要求）
         const isTicket = document.querySelector('input[name="fareType"]:checked').value === 'ticket';
         const expressOk = document.getElementById('expressOk').checked;
         const startTime = getFormattedNowJST();
@@ -438,6 +495,7 @@
         }
 
         const data = await res.json();
+        lastApiResponse = data;
 
         container.innerHTML = '';
         if (data.items && data.items.length > 0) {
@@ -445,28 +503,7 @@
             const summary = item.summary || {};
             const moveSummary = summary.move || {};
             
-            // サマリーから基本運賃と特急料金を抽出
-            let baseFare = extractBaseFare(moveSummary.fare, isTicket);
-            let expressCharge = extractExpressCharge(moveSummary.charge, isTicket);
-
-            // サマリーに運賃・特急料金が入っていない場合は各移動区間(sections)から合算
-            if (baseFare === 0 && Array.isArray(item.sections)) {
-              item.sections.forEach(sec => {
-                if (sec.type === 'move') {
-                  baseFare += extractBaseFare(sec.fare, isTicket);
-                }
-              });
-            }
-            if (expressCharge === 0 && Array.isArray(item.sections)) {
-              item.sections.forEach(sec => {
-                if (sec.type === 'move') {
-                  expressCharge += extractExpressCharge(sec.charge, isTicket);
-                }
-              });
-            }
-
-            // 特急利用OKの場合は特急料金を合算（特急利用NGでも路線自体が特急を含んでしまった場合は料金を反映）
-            let totalFare = baseFare + (expressOk || expressCharge > 0 ? expressCharge : 0);
+            const { baseFare, expressCharge, totalFare } = calculateNavitimeTotalFare(item, isTicket);
 
             // 経由路線名の抽出
             const lines = (item.sections || [])
@@ -474,19 +511,32 @@
               .map(s => s.line_name)
               .join(' → ');
 
-            const chargeNote = expressCharge > 0 ? ` <span style="font-size:0.75rem; color:#0369a1;">(内 特急等 ${expressCharge.toLocaleString()}円)</span>` : '';
+            const detailNote = expressCharge > 0
+              ? ` <div style="font-size:0.75rem; color:#0369a1;">（乗車券 ${baseFare.toLocaleString()}円 ＋ 特急・新幹線等 ${expressCharge.toLocaleString()}円）</div>`
+              : '';
 
             const div = document.createElement('div');
             div.className = 'route-candidate';
             div.innerHTML = `
               <div style="flex:1; padding-right:8px;">
-                <div><strong>候補 ${index + 1}</strong> (${Math.round(moveSummary.time || 0)}分) - <strong style="color:var(--primary); font-size:0.95rem;">${totalFare.toLocaleString()}円</strong>${chargeNote}</div>
+                <div><strong>候補 ${index + 1}</strong> (${Math.round(moveSummary.time || 0)}分) - <strong style="color:var(--primary); font-size:0.95rem;">${totalFare.toLocaleString()}円</strong></div>
+                ${detailNote}
                 <div style="font-size:0.75rem; color:var(--text-sub); margin-top:2px;">${lines || '普通経路'}</div>
               </div>
               <button class="btn btn-sm btn-primary" onclick="addSearchedTrain('${dep}', '${arr}', ${totalFare})">追加</button>
             `;
             container.appendChild(div);
           });
+
+          // デバッグ確認用トグル
+          const debugWrap = document.createElement('div');
+          debugWrap.style.marginTop = '8px';
+          debugWrap.innerHTML = `
+            <span class="clear-link" onclick="toggleDebugBox()">🔍 料金内訳のAPI詳細データを確認する</span>
+            <pre id="debugDataBox" class="debug-box" style="display:none;">${JSON.stringify(data.items[0].summary, null, 2)}</pre>
+          `;
+          container.appendChild(debugWrap);
+
         } else {
           container.innerHTML = '<div style="font-size:0.85rem; color:var(--text-sub);">指定条件での経路が見つかりませんでした。</div>';
         }
