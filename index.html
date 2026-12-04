@@ -84,7 +84,7 @@
           <div class="row-2">
             <div class="form-group">
               <label>出発駅</label>
-              <input type="text" id="depStation" value="白金高輪" placeholder="例: 白金高輪">
+              <input type="text" id="depStation" value="豊洲" placeholder="例: 白金高輪">
             </div>
             <div class="form-group">
               <label>到着駅</label>
@@ -290,6 +290,17 @@
       return null;
     }
 
+    // NAVITIMEのレスポンス構造から運賃を正確に抽出するヘルパー関数
+    function extractFareFromObj(fareObj, isTicket) {
+      if (!fareObj) return 0;
+      if (typeof fareObj === 'number') return fareObj;
+      if (isTicket) {
+        return fareObj.ticket ?? fareObj.unit_0 ?? fareObj.unit ?? fareObj.ic_0 ?? fareObj.ic ?? 0;
+      } else {
+        return fareObj.ic ?? fareObj.ic_0 ?? fareObj.unit_0 ?? fareObj.unit ?? fareObj.ticket ?? 0;
+      }
+    }
+
     // 電車経路検索
     async function searchTrainRoute() {
       const dep = document.getElementById('depStation').value.trim();
@@ -329,7 +340,7 @@
           return;
         }
 
-        // 2. 正しいパラメータで経路検索を実行
+        // 2. 経路検索を実行（fare_type=detail を指定してIC/切符の両方の運賃を確実に取得）
         const isTicket = document.querySelector('input[name="fareType"]:checked').value === 'ticket';
         const expressOk = document.getElementById('expressOk').checked;
         const startTime = getFormattedNowJST();
@@ -338,10 +349,10 @@
           start: startId,
           goal: goalId,
           start_time: startTime,
-          limit: '3'
+          limit: '3',
+          fare_type: 'detail'
         });
 
-        // NAVITIMEの正式な新幹線・特急除外パラメータ
         if (!expressOk) {
           params.append('unuse', 'superexpress_train.express_train');
         }
@@ -364,20 +375,30 @@
         container.innerHTML = '';
         if (data.items && data.items.length > 0) {
           data.items.forEach((item, index) => {
-            const summary = item.summary;
-            let fare = 0;
-            if (summary.move && summary.move.fare) {
-              fare = isTicket 
-                ? (summary.move.fare.ticket || summary.move.fare.unit || 0) 
-                : (summary.move.fare.ic || summary.move.fare.unit || 0);
-              
-              if (expressOk && summary.move.charge) {
-                fare += summary.move.charge;
-              }
+            const summary = item.summary || {};
+            const moveSummary = summary.move || {};
+            
+            // 全体サマリーから運賃抽出
+            let fare = extractFareFromObj(moveSummary.fare, isTicket);
+            let charge = extractFareFromObj(moveSummary.charge, isTicket);
+
+            // 全体サマリーが0円の場合は、各セクション(区間)ごとの運賃を合算
+            if (fare === 0 && Array.isArray(item.sections)) {
+              item.sections.forEach(sec => {
+                if (sec.type === 'move') {
+                  fare += extractFareFromObj(sec.fare, isTicket);
+                  charge += extractFareFromObj(sec.charge, isTicket);
+                }
+              });
+            }
+
+            // 特急料金等がある場合は加算
+            if (expressOk && charge > 0) {
+              fare += charge;
             }
 
             // 経由路線名の抽出
-            const lines = item.sections
+            const lines = (item.sections || [])
               .filter(s => s.type === 'move' && s.line_name)
               .map(s => s.line_name)
               .join(' → ');
@@ -386,7 +407,7 @@
             div.className = 'route-candidate';
             div.innerHTML = `
               <div style="flex:1; padding-right:8px;">
-                <div><strong>候補 ${index + 1}</strong> (${Math.round(summary.move.time)}分) - <strong style="color:var(--primary); font-size:0.95rem;">${fare.toLocaleString()}円</strong></div>
+                <div><strong>候補 ${index + 1}</strong> (${Math.round(moveSummary.time || 0)}分) - <strong style="color:var(--primary); font-size:0.95rem;">${fare.toLocaleString()}円</strong></div>
                 <div style="font-size:0.75rem; color:var(--text-sub); margin-top:2px;">${lines || '普通経路'}</div>
               </div>
               <button class="btn btn-sm btn-primary" onclick="addSearchedTrain('${dep}', '${arr}', ${fare})">追加</button>
