@@ -27,7 +27,7 @@
     h2 { font-size: 1rem; font-weight: 600; margin-bottom: 12px; border-bottom: 2px solid var(--border); padding-bottom: 6px; }
     .form-group { margin-bottom: 12px; }
     .label-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
-    label { display: block; font-size: 0.85rem; font-weight: 600; color: var(--text); }
+    label { display: block; font-size: 0.85rem; font-weight: 600; color: var(--text); margin-bottom: 4px; }
     .clear-link { font-size: 0.75rem; color: var(--text-sub); cursor: pointer; text-decoration: underline; }
     .clear-link:hover { color: var(--danger); }
     input[type="text"], input[type="number"], select { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 0.95rem; }
@@ -42,6 +42,8 @@
     .btn-primary { background: var(--primary); color: #fff; }
     .btn-primary:hover { background: var(--primary-hover); }
     .btn-success { background: var(--accent); color: #fff; }
+    .btn-outline { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+    .btn-outline:hover { background: #e2e8f0; color: #1e293b; }
     .btn-sm { padding: 4px 8px; font-size: 0.8rem; width: auto; }
     .btn-danger { background: var(--danger); color: #fff; }
     .check-group { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; margin-top: 6px; }
@@ -56,7 +58,7 @@
     .summary-line.total { font-size: 1.15rem; font-weight: bold; color: var(--primary); border-top: 1px dashed #93c5fd; padding-top: 6px; margin-top: 6px; }
     textarea { width: 100%; height: 160px; font-family: monospace; font-size: 0.85rem; padding: 8px; border: 1px solid var(--border); border-radius: 6px; resize: vertical; }
     .api-accordion { font-size: 0.8rem; color: var(--text-sub); margin-bottom: 12px; cursor: pointer; text-decoration: underline; }
-    pre.debug-box { background: #1e293b; color: #f8fafc; padding: 8px; border-radius: 6px; font-size: 0.7rem; max-height: 200px; overflow: auto; margin-top: 8px; white-space: pre-wrap; word-break: break-all; }
+    pre.debug-box { background: #1e293b; color: #f8fafc; padding: 8px; border-radius: 6px; font-size: 0.7rem; max-height: 220px; overflow: auto; margin-top: 8px; white-space: pre-wrap; word-break: break-all; }
   </style>
 </head>
 <body>
@@ -65,7 +67,10 @@
     <!-- 左カラム: 入力フォーム -->
     <div>
       <div class="card">
-        <h1>交通費精算・請求データ作成</h1>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <h1 style="margin:0;">交通費精算・請求データ作成</h1>
+          <button class="btn btn-sm btn-outline" onclick="clearAllInputs()">🗑 入力クリア</button>
+        </div>
         <div class="api-accordion" onclick="toggleApiSettings()">⚙ RapidAPI 設定（開く/閉じる）</div>
         <div id="apiSettings" style="display: none; margin-bottom: 12px; padding: 8px; background: #f1f5f9; border-radius: 6px;">
           <label>RapidAPI NAVITIME Key:</label>
@@ -74,10 +79,7 @@
         </div>
 
         <div class="form-group">
-          <div class="label-row">
-            <label for="castName">キャスト名 / 対象者</label>
-            <span class="clear-link" onclick="clearField('castName')">クリア</span>
-          </div>
+          <label for="castName">キャスト名 / 対象者</label>
           <input type="text" id="castName" placeholder="例: パティオ（梅野せんり）" oninput="saveInputState()">
         </div>
 
@@ -90,17 +92,11 @@
         <div id="trainTab" class="tab-content active">
           <div class="row-2">
             <div class="form-group">
-              <div class="label-row">
-                <label for="depStation">出発駅</label>
-                <span class="clear-link" onclick="clearField('depStation')">クリア</span>
-              </div>
+              <label for="depStation">出発駅</label>
               <input type="text" id="depStation" placeholder="例: 鴫野" oninput="saveInputState()">
             </div>
             <div class="form-group">
-              <div class="label-row">
-                <label for="arrStation">到着駅</label>
-                <span class="clear-link" onclick="clearField('arrStation')">クリア</span>
-              </div>
+              <label for="arrStation">到着駅</label>
               <input type="text" id="arrStation" placeholder="例: 千葉みなと" oninput="saveInputState()">
             </div>
           </div>
@@ -148,17 +144,11 @@
             </select>
           </div>
           <div class="form-group">
-            <div class="label-row">
-              <label for="customDesc">区間・内容・内訳</label>
-              <span class="clear-link" onclick="clearField('customDesc')">クリア</span>
-            </div>
+            <label for="customDesc">区間・内容・内訳</label>
             <input type="text" id="customDesc" placeholder="例: 宗道駅⇔筑波サーキット">
           </div>
           <div class="form-group">
-            <div class="label-row">
-              <label for="customDate">日付・備考（任意）</label>
-              <span class="clear-link" onclick="clearField('customDate')">クリア</span>
-            </div>
+            <label for="customDate">日付・備考（任意）</label>
             <input type="text" id="customDate" placeholder="例: 11/7(土) 3,100円＋4,100円">
           </div>
           <div class="form-group">
@@ -236,7 +226,6 @@
   <script>
     // 状態管理
     let items = JSON.parse(localStorage.getItem('transit_items') || '[]');
-    let lastApiResponse = null;
 
     window.onload = function() {
       const savedKey = localStorage.getItem('rapidapi_key');
@@ -256,8 +245,12 @@
       localStorage.setItem('last_arrStation', document.getElementById('arrStation').value);
     }
 
-    function clearField(id) {
-      document.getElementById(id).value = '';
+    // キャスト名・出発駅・到着駅の3つを一括クリア
+    function clearAllInputs() {
+      document.getElementById('castName').value = '';
+      document.getElementById('depStation').value = '';
+      document.getElementById('arrStation').value = '';
+      document.getElementById('routeResults').innerHTML = '';
       saveInputState();
     }
 
@@ -328,21 +321,21 @@
       return null;
     }
 
-    // NAVITIMEのあらゆる構造から「基本運賃」と「特急・特別料金」を正確に分離・抽出する関数
+    // NAVITIMEのオブジェクト（fareやcharge）を再帰的に走査し、基本運賃と特急料金を漏れなく合算する関数
     function calculateNavitimeTotalFare(routeItem, isTicket) {
       const summary = routeItem.summary || {};
       const moveSummary = summary.move || {};
       let baseFare = 0;
       let expressCharge = 0;
 
-      // 1. 基本運賃（乗車券）の取得
+      // 基本運賃（乗車券）の抽出
       const getBase = (obj) => {
         if (!obj) return 0;
         if (typeof obj === 'number') return obj;
         if (isTicket) {
-          return obj.ticket ?? obj.unit_0 ?? obj.unit ?? obj.ic_0 ?? obj.ic ?? 0;
+          return Number(obj.ticket ?? obj.unit_0 ?? obj.unit ?? obj.ic_0 ?? obj.ic ?? 0);
         } else {
-          return obj.ic ?? obj.ic_0 ?? obj.unit_0 ?? obj.unit ?? obj.ticket ?? 0;
+          return Number(obj.ic ?? obj.ic_0 ?? obj.unit_0 ?? obj.unit ?? obj.ticket ?? 0);
         }
       };
 
@@ -353,58 +346,55 @@
         });
       }
 
-      // 2. 特急・新幹線・特別料金の取得
-      // NAVITIMEは fare の中の express / superexpress / reserved 等、または charge に料金を入れる
-      const extractChargeFromAnyObj = (obj) => {
-        if (!obj || typeof obj !== 'object') return 0;
+      // 特急料金（新幹線特急券・特急券・ライナー券等）の抽出
+      // 基本運賃用のキー(ticket, ic, unit, unit_0, ic_0)「以外」の料金項目をすべて拾う
+      const baseKeys = new Set(['ticket', 'ic', 'unit', 'unit_0', 'ic_0', 'currency', 'type', 'id', 'name']);
+
+      const extractAllCharges = (obj) => {
+        if (!obj) return 0;
+        if (typeof obj === 'number') return obj;
+        if (typeof obj !== 'object') return 0;
+
         let sum = 0;
-        // 特急料金が入り得る代表的なキー群
-        const expressKeys = ['superexpress', 'express', 'limited_express', 'reserved', 'non_reserved', 'liner', 'green', 'charge'];
-        for (const key of expressKeys) {
-          if (obj[key] !== undefined && obj[key] !== null) {
-            const val = obj[key];
-            if (typeof val === 'number') {
-              sum += val;
-            } else if (typeof val === 'object') {
-              // reserved(指定席)とnon_reserved(自由席)の両方がある場合は指定席を優先して1つだけ足す
-              if (val.reserved !== undefined || val.non_reserved !== undefined) {
-                sum += Number(val.reserved ?? val.non_reserved ?? 0);
-              } else {
-                sum += Number(getBase(val));
-              }
-            }
+        // chargeオブジェクト自体に ticket / ic / unit が直接入っている場合
+        if (obj.ticket !== undefined || obj.ic !== undefined || obj.unit !== undefined || obj.unit_0 !== undefined) {
+          return getBase(obj);
+        }
+        // 指定席(reserved)と自由席(non_reserved)が並んでいる場合は指定席（または自由席）を1つだけ採用
+        if (obj.reserved !== undefined || obj.non_reserved !== undefined) {
+          return Number(obj.reserved ?? obj.non_reserved ?? 0);
+        }
+
+        // その他のキー（superexpress_train, express_train, limited_express, green, liner など）を走査
+        for (const [k, v] of Object.entries(obj)) {
+          if (baseKeys.has(k)) continue;
+          if (typeof v === 'number') {
+            sum += v;
+          } else if (v && typeof v === 'object') {
+            sum += extractAllCharges(v);
           }
         }
         return sum;
       };
 
-      // まずサマリーの fare と charge から探す
-      expressCharge += extractChargeFromAnyObj(moveSummary.fare);
-      if (typeof moveSummary.charge === 'number') {
-        expressCharge += moveSummary.charge;
-      } else {
-        expressCharge += extractChargeFromAnyObj(moveSummary.charge);
+      // 1. サマリーの fare 内の特急系キー + サマリーの charge
+      if (moveSummary.fare && typeof moveSummary.fare === 'object') {
+        expressCharge += extractAllCharges(moveSummary.fare);
+      }
+      if (moveSummary.charge) {
+        expressCharge += extractAllCharges(moveSummary.charge);
       }
 
-      // サマリーで0だった場合は各移動区間（sections）の fare と charge を合算する
+      // 2. サマリーで0だった場合、各区間（sections）の fare 内特急系キー と charge をすべて合算
       if (expressCharge === 0 && Array.isArray(routeItem.sections)) {
         routeItem.sections.forEach(sec => {
           if (sec.type === 'move') {
-            expressCharge += extractChargeFromAnyObj(sec.fare);
-            if (typeof sec.charge === 'number') {
-              expressCharge += sec.charge;
-            } else {
-              expressCharge += extractChargeFromAnyObj(sec.charge);
+            if (sec.fare && typeof sec.fare === 'object') {
+              expressCharge += extractAllCharges(sec.fare);
             }
-          }
-        });
-      }
-
-      // 3. fare_detail 配列が存在する場合のフォールバック（NAVITIME詳細運賃構造）
-      if (expressCharge === 0 && Array.isArray(moveSummary.fare_detail)) {
-        moveSummary.fare_detail.forEach(detail => {
-          if (detail.type && detail.type !== 'fare' && detail.type !== 'basic') {
-            expressCharge += Number(detail.fare ?? detail.price ?? detail.amount ?? 0);
+            if (sec.charge) {
+              expressCharge += extractAllCharges(sec.charge);
+            }
           }
         });
       }
@@ -464,7 +454,7 @@
           return;
         }
 
-        // 2. 経路検索を実行（fare_type=detail で特急料金明細を要求）
+        // 2. 経路検索を実行
         const isTicket = document.querySelector('input[name="fareType"]:checked').value === 'ticket';
         const expressOk = document.getElementById('expressOk').checked;
         const startTime = getFormattedNowJST();
@@ -473,8 +463,7 @@
           start: startId,
           goal: goalId,
           start_time: startTime,
-          limit: '3',
-          fare_type: 'detail'
+          limit: '3'
         });
 
         if (!expressOk) {
@@ -495,7 +484,6 @@
         }
 
         const data = await res.json();
-        lastApiResponse = data;
 
         container.innerHTML = '';
         if (data.items && data.items.length > 0) {
@@ -528,12 +516,18 @@
             container.appendChild(div);
           });
 
-          // デバッグ確認用トグル
+          // デバッグ用：候補1のサマリーと区間運賃データ
+          const debugInfo = {
+            summary_move: data.items[0].summary.move,
+            sections_fares: (data.items[0].sections || [])
+              .filter(s => s.type === 'move')
+              .map(s => ({ line: s.line_name, fare: s.fare, charge: s.charge }))
+          };
           const debugWrap = document.createElement('div');
           debugWrap.style.marginTop = '8px';
           debugWrap.innerHTML = `
             <span class="clear-link" onclick="toggleDebugBox()">🔍 料金内訳のAPI詳細データを確認する</span>
-            <pre id="debugDataBox" class="debug-box" style="display:none;">${JSON.stringify(data.items[0].summary, null, 2)}</pre>
+            <pre id="debugDataBox" class="debug-box" style="display:none;">${JSON.stringify(debugInfo, null, 2)}</pre>
           `;
           container.appendChild(debugWrap);
 
