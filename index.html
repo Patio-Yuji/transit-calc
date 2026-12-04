@@ -244,7 +244,7 @@
       document.getElementById('taxiTab').classList.toggle('active', type === 'taxi');
     }
 
-    // タクシー概算計算（全国標準基準: 初乗り約1km 500円 + 約255mごとに100円）
+    // タクシー概算計算
     function calcTaxiEstimate() {
       const dist = parseFloat(document.getElementById('taxiDistance').value);
       if (isNaN(dist) || dist <= 0) {
@@ -261,13 +261,34 @@
       document.getElementById('customDesc').value += ` (約${dist}km 概算)`;
     }
 
+    // 駅名からNAVITIMEの駅ノードIDを取得する関数
+    async function getStationId(stationName, apiKey) {
+      // 末尾に「駅」がついていたら取り除く
+      const cleanName = stationName.replace(/駅$/, '');
+      const url = `https://navitime-transport.p.rapidapi.com/transport_node?word=${encodeURIComponent(cleanName)}`;
+      const res = await fetch(url, {
+        headers: {
+          'X-RapidAPI-Key': apiKey,
+          'X-RapidAPI-Host': 'navitime-transport.p.rapidapi.com'
+        }
+      });
+      if (!res.ok) {
+        throw new Error(`駅検索APIエラー (${res.status}): RapidAPIの「NAVITIME Transport」への無料購読（Subscribe）が必要です`);
+      }
+      const data = await res.json();
+      if (data.items && data.items.length > 0) {
+        return data.items[0].id;
+      }
+      return null;
+    }
+
     // 電車経路検索
     async function searchTrainRoute() {
       const dep = document.getElementById('depStation').value.trim();
       const arr = document.getElementById('arrStation').value.trim();
       const apiKey = localStorage.getItem('rapidapi_key');
       const container = document.getElementById('routeResults');
-      container.innerHTML = '検索中...';
+      container.innerHTML = '<div style="font-size:0.85rem; color:var(--primary);">駅情報と経路を検索中...</div>';
 
       if (!dep || !arr) {
         alert('出発駅と到着駅を入力してください。');
@@ -275,7 +296,6 @@
         return;
       }
 
-      // APIキー未登録時のフォールバック案内
       if (!apiKey) {
         container.innerHTML = `
           <div style="font-size:0.8rem; color:#b91c1c; padding:6px; background:#fee2e2; border-radius:4px;">
@@ -286,45 +306,77 @@
       }
 
       try {
+        // 1. 出発駅と到着駅のノードIDを取得
+        const [startId, goalId] = await Promise.all([
+          getStationId(dep, apiKey),
+          getStationId(arr, apiKey)
+        ]);
+
+        if (!startId) {
+          container.innerHTML = `<div style="font-size:0.85rem; color:var(--danger);">出発駅「${dep}」が見つかりませんでした。</div>`;
+          return;
+        }
+        if (!goalId) {
+          container.innerHTML = `<div style="font-size:0.85rem; color:var(--danger);">到着駅「${arr}」が見つかりませんでした。</div>`;
+          return;
+        }
+
+        // 2. 取得したノードIDで経路検索を実行
         const isTicket = document.querySelector('input[name="fareType"]:checked').value === 'ticket';
         const expressOk = document.getElementById('expressOk').checked;
+        const unuseParam = expressOk ? '' : '&unuse=superexpress_train.express_train.liner';
 
-        // NAVITIME Route API 呼び出し
-        const url = `https://navitime-route-totalnavi.p.rapidapi.com/route_transit?start=${encodeURIComponent(dep)}&goal=${encodeURIComponent(arr)}&limit=3`;
+        const url = `https://navitime-route-totalnavi.p.rapidapi.com/route_transit?start=${startId}&goal=${goalId}&limit=3${unuseParam}`;
         const res = await fetch(url, {
           headers: {
             'X-RapidAPI-Key': apiKey,
             'X-RapidAPI-Host': 'navitime-route-totalnavi.p.rapidapi.com'
           }
         });
+
+        if (!res.ok) {
+          throw new Error(`経路検索APIエラー (${res.status}): RapidAPIで「NAVITIME Route Totalnavi」の無料購読(Subscribe)が完了しているか確認してください`);
+        }
+
         const data = await res.json();
 
         container.innerHTML = '';
         if (data.items && data.items.length > 0) {
           data.items.forEach((item, index) => {
             const summary = item.summary;
-            let fare = isTicket ? (summary.move.fare.ticket || summary.move.fare.unit) : (summary.move.fare.ic || summary.move.fare.unit);
-            
-            // 特急料金を含めるか
-            if (expressOk && summary.move.charge) {
-              fare += summary.move.charge;
+            let fare = 0;
+            if (summary.move && summary.move.fare) {
+              fare = isTicket 
+                ? (summary.move.fare.ticket || summary.move.fare.unit || 0) 
+                : (summary.move.fare.ic || summary.move.fare.unit || 0);
+              
+              if (expressOk && summary.move.charge) {
+                fare += summary.move.charge;
+              }
             }
+
+            // 経由路線名の抽出
+            const lines = item.sections
+              .filter(s => s.type === 'move' && s.line_name)
+              .map(s => s.line_name)
+              .join(' → ');
 
             const div = document.createElement('div');
             div.className = 'route-candidate';
             div.innerHTML = `
-              <div>
-                <strong>候補 ${index + 1}</strong> (${Math.round(summary.move.time)}分) - <strong>${fare.toLocaleString()}円</strong>
+              <div style="flex:1; padding-right:8px;">
+                <div><strong>候補 ${index + 1}</strong> (${Math.round(summary.move.time)}分) - <strong style="color:var(--primary); font-size:0.95rem;">${fare.toLocaleString()}円</strong></div>
+                <div style="font-size:0.75rem; color:var(--text-sub); margin-top:2px;">${lines || '普通経路'}</div>
               </div>
               <button class="btn btn-sm btn-primary" onclick="addSearchedTrain('${dep}', '${arr}', ${fare})">追加</button>
             `;
             container.appendChild(div);
           });
         } else {
-          container.innerHTML = '<div style="font-size:0.85rem; color:var(--text-sub);">経路が見つかりませんでした。駅名をご確認ください。</div>';
+          container.innerHTML = '<div style="font-size:0.85rem; color:var(--text-sub);">指定条件での経路が見つかりませんでした。</div>';
         }
       } catch (err) {
-        container.innerHTML = `<div style="font-size:0.8rem; color:var(--danger);">検索エラー: ${err.message}</div>`;
+        container.innerHTML = `<div style="font-size:0.8rem; color:#b91c1c; background:#fee2e2; padding:8px; border-radius:4px;">${err.message}</div>`;
       }
     }
 
@@ -332,7 +384,9 @@
       const isRound = document.getElementById('roundTrip').checked;
       const cast = document.getElementById('castName').value.trim() || '未指定';
       const actualFare = isRound ? fare * 2 : fare;
-      const desc = isRound ? `（${dep}駅⇔${arr}駅）往復` : `（${dep}駅→${arr}駅）`;
+      const cleanDep = dep.replace(/駅$/, '');
+      const cleanArr = arr.replace(/駅$/, '');
+      const desc = isRound ? `（${cleanDep}駅⇔${cleanArr}駅）往復` : `（${cleanDep}駅→${cleanArr}駅）`;
 
       addItem({
         cast: cast,
@@ -345,8 +399,8 @@
     }
 
     function addManualTrain() {
-      const dep = document.getElementById('depStation').value.trim();
-      const arr = document.getElementById('arrStation').value.trim();
+      const dep = document.getElementById('depStation').value.trim().replace(/駅$/, '');
+      const arr = document.getElementById('arrStation').value.trim().replace(/駅$/, '');
       const fare = parseInt(document.getElementById('manualTrainFare').value, 10);
       const isRound = document.getElementById('roundTrip').checked;
       const cast = document.getElementById('castName').value.trim() || '未指定';
@@ -413,7 +467,6 @@
       localStorage.setItem('transit_items', JSON.stringify(items));
     }
 
-    // テーブル描画 & インボイス計算
     function renderTable() {
       const tbody = document.getElementById('itemTableBody');
       tbody.innerHTML = '';
@@ -436,8 +489,6 @@
         tbody.appendChild(tr);
       });
 
-      // インボイス基準の一括消費税計算
-      // 消費税額 = 税込合計 × 10 / 110 (端数切捨て)
       const totalTax = Math.floor(totalTaxIn * 10 / 110);
       const totalTaxEx = totalTaxIn - totalTax;
 
@@ -449,14 +500,12 @@
       generateFormattedText(totalTaxIn, totalTaxEx);
     }
 
-    // 請求書貼り付け用テキスト自動生成
     function generateFormattedText(totalTaxIn, totalTaxEx) {
       if (items.length === 0) {
         document.getElementById('outputText').value = '';
         return;
       }
 
-      // キャスト別、タクシー別にグループ化
       const castGroups = {};
       const taxiItems = [];
 
@@ -471,7 +520,6 @@
 
       let text = '';
 
-      // キャスト別電車代出力
       for (const [cast, list] of Object.entries(castGroups)) {
         text += `${cast}\n`;
         let castTotalIn = 0;
@@ -486,7 +534,6 @@
         text += `合計 ${castTotalIn.toLocaleString()}円（税抜${castEx.toLocaleString()}円）\n\n`;
       }
 
-      // タクシー代出力
       if (taxiItems.length > 0) {
         text += `【タクシー代 内訳】※概算\n`;
         let taxiTotalIn = 0;
@@ -499,7 +546,6 @@
         text += `合計 ${taxiTotalIn.toLocaleString()}円（税抜き${taxiEx.toLocaleString()}円）\n\n`;
       }
 
-      // 総合計（インボイス計算）
       text += `----------------------------------------\n`;
       text += `交通費合計 ${totalTaxIn.toLocaleString()}円（税抜${totalTaxEx.toLocaleString()}円）`;
 
