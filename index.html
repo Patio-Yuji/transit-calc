@@ -261,7 +261,7 @@
       document.getElementById('customDesc').value += ` (約${dist}km 概算)`;
     }
 
-    // 日本時間の現在時刻を YYYY-MM-DDTHH:MM:SS 形式で取得（NAVITIME必須パラメータ用）
+    // 日本時間の現在時刻を YYYY-MM-DDTHH:MM:SS 形式で取得
     function getFormattedNowJST() {
       const now = new Date();
       const jst = new Date(now.getTime() + (now.getTimezoneOffset() + 540) * 60000);
@@ -329,7 +329,7 @@
           return;
         }
 
-        // 2. 必須の出発日時(start_time)と正しいパラメータで経路検索を実行
+        // 2. 正しいパラメータで経路検索を実行
         const isTicket = document.querySelector('input[name="fareType"]:checked').value === 'ticket';
         const expressOk = document.getElementById('expressOk').checked;
         const startTime = getFormattedNowJST();
@@ -341,9 +341,9 @@
           limit: '3'
         });
 
-        // 特急を除外する場合のNAVITIME正式指定値
+        // NAVITIMEの正式な新幹線・特急除外パラメータ
         if (!expressOk) {
-          params.append('unuse', 'superexpress_train.sleeper_limitedexpress.limitedexpress.express');
+          params.append('unuse', 'superexpress_train.express_train');
         }
 
         const url = `https://navitime-route-totalnavi.p.rapidapi.com/route_transit?${params.toString()}`;
