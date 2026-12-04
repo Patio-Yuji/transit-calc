@@ -26,7 +26,10 @@
     h1 { font-size: 1.25rem; font-weight: bold; margin-bottom: 8px; color: #0f172a; }
     h2 { font-size: 1rem; font-weight: 600; margin-bottom: 12px; border-bottom: 2px solid var(--border); padding-bottom: 6px; }
     .form-group { margin-bottom: 12px; }
-    label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 4px; color: var(--text); }
+    .label-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+    label { display: block; font-size: 0.85rem; font-weight: 600; color: var(--text); }
+    .clear-link { font-size: 0.75rem; color: var(--text-sub); cursor: pointer; text-decoration: underline; }
+    .clear-link:hover { color: var(--danger); }
     input[type="text"], input[type="number"], select { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 0.95rem; }
     input:focus, select:focus { outline: none; border-color: var(--primary); }
     .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -70,8 +73,11 @@
         </div>
 
         <div class="form-group">
-          <label>キャスト名 / 対象者</label>
-          <input type="text" id="castName" value="パティオ（梅野せんり）" placeholder="例: パティオ（梅野せんり）">
+          <div class="label-row">
+            <label for="castName">キャスト名 / 対象者</label>
+            <span class="clear-link" onclick="clearField('castName')">クリア</span>
+          </div>
+          <input type="text" id="castName" placeholder="例: パティオ（梅野せんり）" oninput="saveInputState()">
         </div>
 
         <div class="tabs">
@@ -83,12 +89,18 @@
         <div id="trainTab" class="tab-content active">
           <div class="row-2">
             <div class="form-group">
-              <label>出発駅</label>
-              <input type="text" id="depStation" value="豊洲" placeholder="例: 白金高輪">
+              <div class="label-row">
+                <label for="depStation">出発駅</label>
+                <span class="clear-link" onclick="clearField('depStation')">クリア</span>
+              </div>
+              <input type="text" id="depStation" placeholder="例: 鴫野" oninput="saveInputState()">
             </div>
             <div class="form-group">
-              <label>到着駅</label>
-              <input type="text" id="arrStation" value="宗道" placeholder="例: 宗道">
+              <div class="label-row">
+                <label for="arrStation">到着駅</label>
+                <span class="clear-link" onclick="clearField('arrStation')">クリア</span>
+              </div>
+              <input type="text" id="arrStation" placeholder="例: 千葉みなと" oninput="saveInputState()">
             </div>
           </div>
 
@@ -115,7 +127,7 @@
           <div id="routeResults" style="margin-top: 10px;"></div>
 
           <div style="margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--border);">
-            <label style="font-size:0.8rem; color:var(--text-sub);">※API未設定または手動で運賃を即追加する場合:</label>
+            <label style="font-size:0.8rem; color:var(--text-sub);">※手動で運賃を即追加する場合:</label>
             <div class="row-2">
               <input type="number" id="manualTrainFare" placeholder="税込運賃 (円)">
               <button class="btn btn-sm btn-success" onclick="addManualTrain()">手動で追加</button>
@@ -135,16 +147,22 @@
             </select>
           </div>
           <div class="form-group">
-            <label>区間・内容・内訳</label>
-            <input type="text" id="customDesc" value="宗道駅⇔筑波サーキット" placeholder="例: 宗道駅⇔筑波サーキット">
+            <div class="label-row">
+              <label for="customDesc">区間・内容・内訳</label>
+              <span class="clear-link" onclick="clearField('customDesc')">クリア</span>
+            </div>
+            <input type="text" id="customDesc" placeholder="例: 宗道駅⇔筑波サーキット">
           </div>
           <div class="form-group">
-            <label>日付・備考（任意）</label>
-            <input type="text" id="customDate" value="11/7(土)" placeholder="例: 11/7(土) 3,100円＋4,100円">
+            <div class="label-row">
+              <label for="customDate">日付・備考（任意）</label>
+              <span class="clear-link" onclick="clearField('customDate')">クリア</span>
+            </div>
+            <input type="text" id="customDate" placeholder="例: 11/7(土) 3,100円＋4,100円">
           </div>
           <div class="form-group">
             <label>税込金額 (円)</label>
-            <input type="number" id="customAmount" value="7200" placeholder="7200">
+            <input type="number" id="customAmount" placeholder="例: 7200">
           </div>
 
           <div style="background:#f1f5f9; padding:8px; border-radius:6px; margin-bottom: 12px;">
@@ -221,8 +239,25 @@
     window.onload = function() {
       const savedKey = localStorage.getItem('rapidapi_key');
       if (savedKey) document.getElementById('apiKey').value = savedKey;
+
+      // 前回入力したキャスト名・駅名を復元（初回は空欄）
+      document.getElementById('castName').value = localStorage.getItem('last_castName') || '';
+      document.getElementById('depStation').value = localStorage.getItem('last_depStation') || '';
+      document.getElementById('arrStation').value = localStorage.getItem('last_arrStation') || '';
+
       renderTable();
     };
+
+    function saveInputState() {
+      localStorage.setItem('last_castName', document.getElementById('castName').value);
+      localStorage.setItem('last_depStation', document.getElementById('depStation').value);
+      localStorage.setItem('last_arrStation', document.getElementById('arrStation').value);
+    }
+
+    function clearField(id) {
+      document.getElementById(id).value = '';
+      saveInputState();
+    }
 
     function toggleApiSettings() {
       const el = document.getElementById('apiSettings');
@@ -258,7 +293,8 @@
         fare += extraUnits * 100;
       }
       document.getElementById('customAmount').value = fare;
-      document.getElementById('customDesc').value += ` (約${dist}km 概算)`;
+      const descEl = document.getElementById('customDesc');
+      descEl.value = descEl.value ? `${descEl.value} (約${dist}km 概算)` : `タクシー移動 (約${dist}km 概算)`;
     }
 
     // 日本時間の現在時刻を YYYY-MM-DDTHH:MM:SS 形式で取得
@@ -290,8 +326,8 @@
       return null;
     }
 
-    // NAVITIMEのレスポンス構造から運賃を正確に抽出するヘルパー関数
-    function extractFareFromObj(fareObj, isTicket) {
+    // NAVITIMEのレスポンス構造から基本運賃（乗車券）を抽出する
+    function extractBaseFare(fareObj, isTicket) {
       if (!fareObj) return 0;
       if (typeof fareObj === 'number') return fareObj;
       if (isTicket) {
@@ -301,12 +337,43 @@
       }
     }
 
+    // NAVITIMEのレスポンス構造から特急券・新幹線特急料金・グリーン料金等をすべて抽出する
+    function extractExpressCharge(chargeObj, isTicket) {
+      if (!chargeObj) return 0;
+      if (typeof chargeObj === 'number') return chargeObj;
+      
+      // サマリーやセクション内の料金オブジェクトから代表値または合算値を取得
+      let totalCharge = 0;
+      // パターン1: ticket / ic / unit キーが存在する場合
+      if (chargeObj.ticket !== undefined || chargeObj.ic !== undefined || chargeObj.unit !== undefined) {
+        return isTicket
+          ? (chargeObj.ticket ?? chargeObj.unit ?? chargeObj.ic ?? 0)
+          : (chargeObj.ic ?? chargeObj.unit ?? chargeObj.ticket ?? 0);
+      }
+      // パターン2: 列車種別ごとのキー（superexpress_train, express_train, reserved, non_reserved など）が入っている場合
+      for (const [key, val] of Object.entries(chargeObj)) {
+        if (typeof val === 'number') {
+          totalCharge += val;
+        } else if (val && typeof val === 'object') {
+          // 指定席(reserved)と自由席(non_reserved)がある場合は指定席（または標準）を採用
+          if (val.reserved !== undefined || val.non_reserved !== undefined) {
+            totalCharge += (val.reserved ?? val.non_reserved ?? 0);
+          } else {
+            totalCharge += extractBaseFare(val, isTicket);
+          }
+        }
+      }
+      return totalCharge;
+    }
+
     // 電車経路検索
     async function searchTrainRoute() {
       const dep = document.getElementById('depStation').value.trim();
       const arr = document.getElementById('arrStation').value.trim();
       const apiKey = localStorage.getItem('rapidapi_key');
       const container = document.getElementById('routeResults');
+      
+      saveInputState();
       container.innerHTML = '<div style="font-size:0.85rem; color:var(--primary);">駅情報と経路を検索中...</div>';
 
       if (!dep || !arr) {
@@ -340,7 +407,7 @@
           return;
         }
 
-        // 2. 経路検索を実行（fare_type=detail を指定してIC/切符の両方の運賃を確実に取得）
+        // 2. 経路検索を実行
         const isTicket = document.querySelector('input[name="fareType"]:checked').value === 'ticket';
         const expressOk = document.getElementById('expressOk').checked;
         const startTime = getFormattedNowJST();
@@ -378,24 +445,28 @@
             const summary = item.summary || {};
             const moveSummary = summary.move || {};
             
-            // 全体サマリーから運賃抽出
-            let fare = extractFareFromObj(moveSummary.fare, isTicket);
-            let charge = extractFareFromObj(moveSummary.charge, isTicket);
+            // サマリーから基本運賃と特急料金を抽出
+            let baseFare = extractBaseFare(moveSummary.fare, isTicket);
+            let expressCharge = extractExpressCharge(moveSummary.charge, isTicket);
 
-            // 全体サマリーが0円の場合は、各セクション(区間)ごとの運賃を合算
-            if (fare === 0 && Array.isArray(item.sections)) {
+            // サマリーに運賃・特急料金が入っていない場合は各移動区間(sections)から合算
+            if (baseFare === 0 && Array.isArray(item.sections)) {
               item.sections.forEach(sec => {
                 if (sec.type === 'move') {
-                  fare += extractFareFromObj(sec.fare, isTicket);
-                  charge += extractFareFromObj(sec.charge, isTicket);
+                  baseFare += extractBaseFare(sec.fare, isTicket);
+                }
+              });
+            }
+            if (expressCharge === 0 && Array.isArray(item.sections)) {
+              item.sections.forEach(sec => {
+                if (sec.type === 'move') {
+                  expressCharge += extractExpressCharge(sec.charge, isTicket);
                 }
               });
             }
 
-            // 特急料金等がある場合は加算
-            if (expressOk && charge > 0) {
-              fare += charge;
-            }
+            // 特急利用OKの場合は特急料金を合算（特急利用NGでも路線自体が特急を含んでしまった場合は料金を反映）
+            let totalFare = baseFare + (expressOk || expressCharge > 0 ? expressCharge : 0);
 
             // 経由路線名の抽出
             const lines = (item.sections || [])
@@ -403,14 +474,16 @@
               .map(s => s.line_name)
               .join(' → ');
 
+            const chargeNote = expressCharge > 0 ? ` <span style="font-size:0.75rem; color:#0369a1;">(内 特急等 ${expressCharge.toLocaleString()}円)</span>` : '';
+
             const div = document.createElement('div');
             div.className = 'route-candidate';
             div.innerHTML = `
               <div style="flex:1; padding-right:8px;">
-                <div><strong>候補 ${index + 1}</strong> (${Math.round(moveSummary.time || 0)}分) - <strong style="color:var(--primary); font-size:0.95rem;">${fare.toLocaleString()}円</strong></div>
+                <div><strong>候補 ${index + 1}</strong> (${Math.round(moveSummary.time || 0)}分) - <strong style="color:var(--primary); font-size:0.95rem;">${totalFare.toLocaleString()}円</strong>${chargeNote}</div>
                 <div style="font-size:0.75rem; color:var(--text-sub); margin-top:2px;">${lines || '普通経路'}</div>
               </div>
-              <button class="btn btn-sm btn-primary" onclick="addSearchedTrain('${dep}', '${arr}', ${fare})">追加</button>
+              <button class="btn btn-sm btn-primary" onclick="addSearchedTrain('${dep}', '${arr}', ${totalFare})">追加</button>
             `;
             container.appendChild(div);
           });
