@@ -383,7 +383,7 @@
       return `${jst.getFullYear()}-${pad(jst.getMonth() + 1)}-${pad(jst.getDate())}T${pad(jst.getHours())}:${pad(jst.getMinutes())}:00`;
     }
 
-    // 駅名・バス停名の両方を対象に候補リストを最大20件取得する関数
+    // 駅名・バス停名の両方を対象に候補リストを取得（Totalnavi統合エンドポイントを優先し、失敗時はTransportにフォールバック）
     async function searchNodeCandidates(placeName, apiKey) {
       const cleanName = placeName.replace(/(駅|バス停)$/, '');
       const params = new URLSearchParams({
@@ -391,19 +391,47 @@
         types: 'station.busstop',
         limit: '20'
       });
-      const url = `https://navitime-transport.p.rapidapi.com/transport_node?${params.toString()}`;
-      const res = await fetch(url, {
-        headers: {
-          'X-RapidAPI-Key': apiKey,
-          'X-RapidAPI-Host': 'navitime-transport.p.rapidapi.com'
+
+      let list = [];
+
+      // 1. まずTotalnavi側のtransport_node（バス停・コミュニティバス対応）を試行
+      try {
+        const totalnaviUrl = `https://navitime-route-totalnavi.p.rapidapi.com/transport_node?${params.toString()}`;
+        const res1 = await fetch(totalnaviUrl, {
+          headers: {
+            'X-RapidAPI-Key': apiKey,
+            'X-RapidAPI-Host': 'navitime-route-totalnavi.p.rapidapi.com'
+          }
+        });
+        if (res1.ok) {
+          const data1 = await res1.json();
+          if (Array.isArray(data1.items) && data1.items.length > 0) {
+            list = data1.items;
+          }
         }
-      });
-      if (!res.ok) {
-        const errBody = await res.text();
-        throw new Error(`駅・バス停検索APIエラー (${res.status}): ${errBody}`);
+      } catch (e) {
+        // フォールバックへ進む
       }
-      const data = await res.json();
-      let list = data.items || [];
+
+      // 2. Totalnavi側で見つからない場合、Transport側のtransport_nodeからも取得して結合
+      if (list.length === 0) {
+        const transportUrl = `https://navitime-transport.p.rapidapi.com/transport_node?${params.toString()}`;
+        const res2 = await fetch(transportUrl, {
+          headers: {
+            'X-RapidAPI-Key': apiKey,
+            'X-RapidAPI-Host': 'navitime-transport.p.rapidapi.com'
+          }
+        });
+        if (res2.ok) {
+          const data2 = await res2.json();
+          if (Array.isArray(data2.items)) {
+            list = data2.items;
+          }
+        } else if (list.length === 0) {
+          const errBody = await res2.text();
+          throw new Error(`駅・バス停検索APIエラー (${res2.status}): ${errBody}`);
+        }
+      }
 
       if (/駅$/.test(placeName)) {
         list.sort((a, b) => {
@@ -677,12 +705,21 @@
           searchNodeCandidates(arr, apiKey)
         ]);
 
-        if (startNodes.length === 0) {
-          container.innerHTML = `<div style="font-size:0.85rem; color:var(--danger);">出発地「${dep}」に該当する駅・バス停が見つかりませんでした。</div>`;
-          return;
-        }
-        if (goalNodes.length === 0) {
-          container.innerHTML = `<div style="font-size:0.85rem; color:var(--danger);">到着地「${arr}」に該当する駅・バス停が見つかりませんでした。</div>`;
+        if (startNodes.length === 0 || goalNodes.length === 0) {
+          const missing = startNodes.length === 0 ? `出発地「${dep}」` : `到着地「${arr}」`;
+          const googleQuery = encodeURIComponent(`${dep} ${arr} バス 運賃`);
+          container.innerHTML = `
+            <div style="font-size:0.83rem; color:#b91c1c; background:#fee2e2; padding:10px; border-radius:6px;">
+              <strong>${missing}</strong>に該当する駅・バス停がAPIデータで見つかりませんでした。<br>
+              <span style="font-size:0.78rem; color:#7f1d1d;">※地域のコミュニティバス（金沢ふらっとバス等）の一部は駅・バス停検索APIに未収録の場合があります。</span>
+              <div style="margin-top:8px;">
+                <a href="https://www.google.com/search?q=${googleQuery}" target="_blank" rel="noopener"
+                   style="display:inline-block; background:#fff; color:#1e293b; border:1px solid #cbd5e1; padding:4px 10px; border-radius:4px; text-decoration:none; font-size:0.78rem; font-weight:600;">
+                  🔍 Googleで「${escapeHtml(dep)} → ${escapeHtml(arr)}」のバス運賃を確認して手動追加する ↗
+                </a>
+              </div>
+            </div>
+          `;
           return;
         }
 
@@ -811,7 +848,7 @@
           container.innerHTML = `
             <div style="font-size:0.85rem; color:var(--danger); background:#fee2e2; padding:8px; border-radius:6px;">
               「${escapeHtml(startNode.name)}」→「${escapeHtml(goalNode.name)}」の直通・乗換ルートが見つかりませんでした。<br>
-              <span style="font-size:0.78rem; color:#7f1d1d;">※上の黄色い枠の「出発・到着の候補」を別のバス停に切り替えると見つかる場合があります。</span>
+              <span style="font-size:0.78rem; color:#7f1d1d;">※上の黄色い枠の「出発・到着の候補」を別のバス停に切り替えるか、下の「手動で追加」をご利用ください。</span>
             </div>
           `;
         }
