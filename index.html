@@ -383,11 +383,12 @@
       return `${jst.getFullYear()}-${pad(jst.getMonth() + 1)}-${pad(jst.getDate())}T${pad(jst.getHours())}:${pad(jst.getMinutes())}:00`;
     }
 
-    // 駅名・バス停名の候補リストを最大20件取得する関数
+    // 駅名・バス停名の両方を対象に候補リストを最大20件取得する関数
     async function searchNodeCandidates(placeName, apiKey) {
       const cleanName = placeName.replace(/(駅|バス停)$/, '');
       const params = new URLSearchParams({
         word: cleanName,
+        types: 'station.busstop',
         limit: '20'
       });
       const url = `https://navitime-transport.p.rapidapi.com/transport_node?${params.toString()}`;
@@ -404,7 +405,6 @@
       const data = await res.json();
       let list = data.items || [];
 
-      // ユーザーが「〇〇駅」と明示した場合は駅を先頭に並べ替え
       if (/駅$/.test(placeName)) {
         list.sort((a, b) => {
           const aSt = (a.types || []).includes('station') ? 0 : 1;
@@ -415,14 +415,12 @@
       return list;
     }
 
-    // 候補ノードの表示用ラベル（駅かバス停か、運営会社や都道府県がわかるように整形）
     function formatNodeOptionLabel(node) {
       const types = node.types || [];
       const isBus = types.includes('busstop') && !types.includes('station');
       const isStation = types.includes('station');
       const icon = isBus ? '🚌 [バス停]' : (isStation ? '🚃 [駅]' : '📍');
 
-      // 運営会社や路線情報・住所ヒントがあれば括弧で添える
       let hint = '';
       if (Array.isArray(node.transport_companies) && node.transport_companies.length > 0) {
         hint = node.transport_companies.map(c => c.name).join('/');
@@ -432,7 +430,6 @@
       return `${icon} ${node.name}${hint ? ` (${hint})` : ''}`;
     }
 
-    // ノードの種別（駅かバス停か）に応じて請求書用名称を整形する関数
     function formatPointLabel(name, types, rawInput = '', isBusCategory = false) {
       const clean = (name || rawInput).replace(/駅$/, '');
       if (!clean) return '';
@@ -648,7 +645,6 @@
       return parts.map(p => p.html).join(' → ');
     }
 
-    // ステップ1: まず出発地・到着地の候補リストを検索し、選択UIを表示した上で経路検索を実行する
     async function searchTrainRoute() {
       const dep = document.getElementById('depStation').value.trim();
       const arr = document.getElementById('arrStation').value.trim();
@@ -693,7 +689,6 @@
         currentStartNodes = startNodes;
         currentGoalNodes = goalNodes;
 
-        // 複数候補がある場合（またはバス停候補が含まれる場合）に切り替えプルダウンを表示
         if (startNodes.length > 1 || goalNodes.length > 1) {
           const startOptions = startNodes.map((n, idx) =>
             `<option value="${idx}">${escapeHtml(formatNodeOptionLabel(n))}</option>`
@@ -719,7 +714,6 @@
       }
     }
 
-    // ステップ2: 選択されたノードID同士で実際の経路・運賃検索を実行する
     async function executeRouteSearchBySelectedNodes() {
       const apiKey = localStorage.getItem('rapidapi_key');
       const container = document.getElementById('routeResults');
@@ -817,7 +811,7 @@
           container.innerHTML = `
             <div style="font-size:0.85rem; color:var(--danger); background:#fee2e2; padding:8px; border-radius:6px;">
               「${escapeHtml(startNode.name)}」→「${escapeHtml(goalNode.name)}」の直通・乗換ルートが見つかりませんでした。<br>
-              <span style="font-size:0.78rem; color:#7f1d1d;">※上の黄色い枠の「出発・到着の候補」を別のバス停（例：松任駅北口／松任駅南口など）に切り替えると見つかる場合があります。</span>
+              <span style="font-size:0.78rem; color:#7f1d1d;">※上の黄色い枠の「出発・到着の候補」を別のバス停に切り替えると見つかる場合があります。</span>
             </div>
           `;
         }
