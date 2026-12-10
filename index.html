@@ -59,7 +59,6 @@
     .bus-badge { color: #059669; font-size: 0.74rem; font-weight: 600; }
     .split-badge { display: inline-block; background: #dbeafe; color: #1e40af; font-size: 0.7rem; font-weight: 600; padding: 1px 6px; border-radius: 4px; margin-left: 4px; }
 
-    /* テーブル・インライン編集用スタイル */
     table { width: 100%; border-collapse: collapse; font-size: 0.85rem; margin-bottom: 12px; }
     th, td { padding: 6px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle; }
     th { background: #f8fafc; font-weight: 600; white-space: nowrap; }
@@ -74,33 +73,13 @@
       color: var(--text);
       transition: 0.15s;
     }
-    .cell-input:hover {
-      border-color: #cbd5e1;
-      background: #f8fafc;
-    }
-    .cell-input:focus {
-      border-color: var(--primary);
-      background: #fff;
-      outline: none;
-      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
-    }
+    .cell-input:hover { border-color: #cbd5e1; background: #f8fafc; }
+    .cell-input:focus { border-color: var(--primary); background: #fff; outline: none; box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15); }
     .cell-input.bold { font-weight: 600; }
     .cell-input.sub { font-size: 0.76rem; color: var(--text-sub); margin-top: 2px; }
     .cell-input.num { text-align: right; font-weight: 600; min-width: 78px; }
-    .cell-select {
-      padding: 4px;
-      border: 1px solid transparent;
-      border-radius: 4px;
-      background: transparent;
-      font-size: 0.82rem;
-      color: var(--text);
-      cursor: pointer;
-    }
-    .cell-select:hover, .cell-select:focus {
-      border-color: #cbd5e1;
-      background: #fff;
-      outline: none;
-    }
+    .cell-select { padding: 4px; border: 1px solid transparent; border-radius: 4px; background: transparent; font-size: 0.82rem; color: var(--text); cursor: pointer; }
+    .cell-select:hover, .cell-select:focus { border-color: #cbd5e1; background: #fff; outline: none; }
     .action-btns { display: flex; gap: 3px; justify-content: flex-end; align-items: center; }
 
     .summary-box { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 12px; margin-top: 12px; }
@@ -113,7 +92,6 @@
 <body>
 
   <div class="container">
-    <!-- 左カラム: 入力フォーム -->
     <div>
       <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
@@ -137,12 +115,11 @@
           <div class="tab" onclick="switchTab('taxi')">タクシー・その他手入力</div>
         </div>
 
-        <!-- タブ1: 電車・バス検索 -->
         <div id="trainTab" class="tab-content active">
           <div class="row-2">
             <div class="form-group">
               <label for="depStation">出発（駅・バス停・地名）</label>
-              <input type="text" id="depStation" placeholder="例: 徳丸 / 豊洲" oninput="saveInputState()">
+              <input type="text" id="depStation" placeholder="例: 松任 / 豊洲" oninput="saveInputState()">
             </div>
             <div class="form-group">
               <label for="arrStation">到着（駅・バス停・地名）</label>
@@ -187,10 +164,7 @@
 
           <button class="btn btn-primary" onclick="searchTrainRoute()">経路・金額を検索</button>
 
-          <!-- 駅・バス停・場所の候補選択ボックス -->
           <div id="nodeSelectorArea"></div>
-
-          <!-- 検索結果候補 -->
           <div id="routeResults" style="margin-top: 10px;"></div>
 
           <div style="margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--border);">
@@ -207,7 +181,6 @@
           </div>
         </div>
 
-        <!-- タブ2: タクシー・その他 -->
         <div id="taxiTab" class="tab-content">
           <div class="form-group">
             <label>区分</label>
@@ -247,7 +220,6 @@
       </div>
     </div>
 
-    <!-- 右カラム: 明細一覧 & 合計 & 請求テキスト出力 -->
     <div>
       <div class="card">
         <h2>
@@ -266,15 +238,12 @@
                 <th style="width: 82px;"></th>
               </tr>
             </thead>
-            <tbody id="itemTableBody">
-              <!-- JSで動的生成 -->
-            </tbody>
+            <tbody id="itemTableBody"></tbody>
           </table>
         </div>
 
         <button class="btn btn-sm btn-danger" style="margin-bottom: 12px;" onclick="clearAllItems()">明細をすべてクリア</button>
 
-        <!-- インボイス対応 合計計算エリア -->
         <div class="summary-box">
           <div class="summary-line">
             <span>合計件数:</span>
@@ -395,35 +364,44 @@
       return `${jst.getFullYear()}-${pad(jst.getMonth() + 1)}-${pad(jst.getDate())}T${pad(jst.getHours())}:${pad(jst.getMinutes())}:00`;
     }
 
-    // 国土地理院の無料ジオコーディングAPIで地名・施設・バス停の緯度経度を取得する関数
+    // 国土地理院の無料ジオコーディングAPI（検索文字列と一致度の高い候補を優先ソートしノイズを除外）
     async function searchGeoCandidates(placeName) {
       const url = `https://msearch.gsi.go.jp/address-search/AddressSearch?q=${encodeURIComponent(placeName)}`;
       const res = await fetch(url);
       if (!res.ok) return [];
       const data = await res.json();
       if (!Array.isArray(data)) return [];
-      return data.slice(0, 15).map(item => {
+
+      // 検索語句そのものを含む結果を優先抽出（他県の「松」だけのヒット等を後ろに下げる）
+      const mapped = data.map(item => {
         const coords = item.geometry?.coordinates || [];
         const lon = coords[0];
         const lat = coords[1];
         const title = item.properties?.title || placeName;
+        const exactMatch = title.includes(placeName);
         return {
           id: `${lat},${lon}`,
           name: placeName,
           fullTitle: title,
           types: ['busstop', 'geo'],
-          isGeo: true
+          isGeo: true,
+          exactMatch
         };
       }).filter(x => x.id && !x.id.includes('undefined'));
+
+      const filtered = mapped.filter(x => x.exactMatch);
+      const targetList = filtered.length > 0 ? filtered : mapped;
+
+      // 町名・駅周辺が上位に来るよう、文字列が短い（＝より代表的な地名である）順にソート
+      targetList.sort((a, b) => a.fullTitle.length - b.fullTitle.length);
+      return targetList.slice(0, 15);
     }
 
-    // 鉄道駅検索と地名・バス停座標検索を組み合わせて取得する関数
     async function searchNodeCandidates(placeName, apiKey) {
       const cleanName = placeName.replace(/(駅|バス停)$/, '');
       const busStopPriority = document.getElementById('busStopPriority')?.checked;
 
       let stationList = [];
-      // 「バス停優先（駅を除く）」がOFFの場合に鉄道駅を検索
       if (!busStopPriority) {
         try {
           const params = new URLSearchParams({
@@ -443,18 +421,14 @@
               stationList = data.items;
             }
           }
-        } catch (e) {
-          // 駅検索エラー時は地名座標検索へ進む
-        }
+        } catch (e) {}
       }
 
       let geoList = [];
       if (!/駅$/.test(placeName) || stationList.length === 0 || busStopPriority) {
         try {
           geoList = await searchGeoCandidates(cleanName);
-        } catch (e) {
-          // 座標検索失敗時は駅リストのみ返す
-        }
+        } catch (e) {}
       }
 
       if (busStopPriority) {
@@ -882,7 +856,7 @@
           container.innerHTML = `
             <div style="font-size:0.85rem; color:var(--danger); background:#fee2e2; padding:8px; border-radius:6px;">
               「${escapeHtml(startDisp)}」→「${escapeHtml(goalDisp)}」のルートが見つかりませんでした。<br>
-              <span style="font-size:0.78rem; color:#7f1d1d;">※上の黄色い枠で別の地域（例：石川県白山市徳丸など）を選択するか、下の「手動で追加」をご利用ください。</span>
+              <span style="font-size:0.78rem; color:#7f1d1d;">※上の黄色い枠で別の地域を選択するか、下の「手動で追加」をご利用ください。</span>
               <div style="margin-top:6px;">
                 <a href="https://www.google.com/search?q=${googleQuery}" target="_blank" rel="noopener"
                    style="display:inline-block; background:#fff; color:#1e293b; border:1px solid #cbd5e1; padding:3px 8px; border-radius:4px; text-decoration:none; font-size:0.76rem; font-weight:600;">
