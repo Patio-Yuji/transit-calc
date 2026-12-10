@@ -141,11 +141,11 @@
         <div id="trainTab" class="tab-content active">
           <div class="row-2">
             <div class="form-group">
-              <label for="depStation">出発（駅・バス停）</label>
+              <label for="depStation">出発（駅・バス停・地名）</label>
               <input type="text" id="depStation" placeholder="例: 松任 / 豊洲" oninput="saveInputState()">
             </div>
             <div class="form-group">
-              <label for="arrStation">到着（駅・バス停）</label>
+              <label for="arrStation">到着（駅・バス停・地名）</label>
               <input type="text" id="arrStation" placeholder="例: 香林坊 / 宗道" oninput="saveInputState()">
             </div>
           </div>
@@ -183,7 +183,7 @@
 
           <button class="btn btn-primary" onclick="searchTrainRoute()">経路・金額を検索</button>
 
-          <!-- 駅・バス停の候補選択ボックス（複数候補がある場合に使用） -->
+          <!-- 駅・バス停・場所の候補選択ボックス -->
           <div id="nodeSelectorArea"></div>
 
           <!-- 検索結果候補 -->
@@ -383,71 +383,81 @@
       return `${jst.getFullYear()}-${pad(jst.getMonth() + 1)}-${pad(jst.getDate())}T${pad(jst.getHours())}:${pad(jst.getMinutes())}:00`;
     }
 
-    // 駅名・バス停名の両方を対象に候補リストを取得（Totalnavi統合エンドポイントを優先し、失敗時はTransportにフォールバック）
+    // 国土地理院の無料ジオコーディングAPIで地名・施設・バス停の緯度経度を取得する関数
+    async function searchGeoCandidates(placeName) {
+      const url = `https://msearch.gsi.go.jp/address-search/AddressSearch?q=${encodeURIComponent(placeName)}`;
+      const res = await fetch(url);
+      if (!res.ok) return [];
+      const data = await res.json();
+      if (!Array.isArray(data)) return [];
+      return data.slice(0, 10).map(item => {
+        const coords = item.geometry?.coordinates || []; // [lon, lat]
+        const lon = coords[0];
+        const lat = coords[1];
+        const title = item.properties?.title || placeName;
+        return {
+          id: `${lat},${lon}`,
+          name: placeName,
+          fullTitle: title,
+          types: ['busstop', 'geo'],
+          isGeo: true
+        };
+      }).filter(x => x.id && !x.id.includes('undefined'));
+    }
+
+    // 鉄道駅検索（NAVITIME Transport）と地名・バス停座標検索（国土地理院）を組み合わせて取得する関数
     async function searchNodeCandidates(placeName, apiKey) {
       const cleanName = placeName.replace(/(駅|バス停)$/, '');
       const params = new URLSearchParams({
         word: cleanName,
-        types: 'station.busstop',
-        limit: '20'
+        limit: '15'
       });
 
-      let list = [];
-
-      // 1. まずTotalnavi側のtransport_node（バス停・コミュニティバス対応）を試行
+      let stationList = [];
       try {
-        const totalnaviUrl = `https://navitime-route-totalnavi.p.rapidapi.com/transport_node?${params.toString()}`;
-        const res1 = await fetch(totalnaviUrl, {
-          headers: {
-            'X-RapidAPI-Key': apiKey,
-            'X-RapidAPI-Host': 'navitime-route-totalnavi.p.rapidapi.com'
-          }
-        });
-        if (res1.ok) {
-          const data1 = await res1.json();
-          if (Array.isArray(data1.items) && data1.items.length > 0) {
-            list = data1.items;
-          }
-        }
-      } catch (e) {
-        // フォールバックへ進む
-      }
-
-      // 2. Totalnavi側で見つからない場合、Transport側のtransport_nodeからも取得して結合
-      if (list.length === 0) {
         const transportUrl = `https://navitime-transport.p.rapidapi.com/transport_node?${params.toString()}`;
-        const res2 = await fetch(transportUrl, {
+        const res = await fetch(transportUrl, {
           headers: {
             'X-RapidAPI-Key': apiKey,
             'X-RapidAPI-Host': 'navitime-transport.p.rapidapi.com'
           }
         });
-        if (res2.ok) {
-          const data2 = await res2.json();
-          if (Array.isArray(data2.items)) {
-            list = data2.items;
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.items)) {
+            stationList = data.items;
           }
-        } else if (list.length === 0) {
-          const errBody = await res2.text();
-          throw new Error(`駅・バス停検索APIエラー (${res2.status}): ${errBody}`);
+        }
+      } catch (e) {
+        // 駅検索エラー時は地名座標検索へ進む
+      }
+
+      // ユーザーが「〇〇駅」と明示していない場合、または鉄道駅が0件の場合はバス停・地名の座標候補も取得して結合
+      let geoList = [];
+      if (!/駅$/.test(placeName) || stationList.length === 0) {
+        try {
+          geoList = await searchGeoCandidates(cleanName);
+        } catch (e) {
+          // 座標検索失敗時は駅リストのみ返す
         }
       }
 
-      if (/駅$/.test(placeName)) {
-        list.sort((a, b) => {
-          const aSt = (a.types || []).includes('station') ? 0 : 1;
-          const bSt = (b.types || []).includes('station') ? 0 : 1;
-          return aSt - bSt;
-        });
+      // 鉄道駅がヒットしなかった場合（香林坊など）は座標候補をそのまま返す
+      if (stationList.length === 0) {
+        return geoList;
       }
-      return list;
+
+      // 両方ある場合は「鉄道駅」の後ろに「周辺エリア・バス停（座標）」を並べて選べるようにする
+      return [...stationList, ...geoList];
     }
 
     function formatNodeOptionLabel(node) {
+      if (node.isGeo) {
+        return `🚌 [バス停・エリア] ${node.fullTitle}`;
+      }
       const types = node.types || [];
-      const isBus = types.includes('busstop') && !types.includes('station');
       const isStation = types.includes('station');
-      const icon = isBus ? '🚌 [バス停]' : (isStation ? '🚃 [駅]' : '📍');
+      const icon = isStation ? '🚃 [鉄道駅]' : '📍';
 
       let hint = '';
       if (Array.isArray(node.transport_companies) && node.transport_companies.length > 0) {
@@ -529,14 +539,14 @@
         if (sec.type === 'move' && sec.move && sec.move !== 'walk') {
           let fromPoint = null;
           for (let j = i - 1; j >= 0; j--) {
-            if (sections[j].type === 'point' && sections[j].node_id) {
+            if (sections[j].type === 'point' && (sections[j].node_id || sections[j].coord)) {
               fromPoint = sections[j];
               break;
             }
           }
           let toPoint = null;
           for (let j = i + 1; j < sections.length; j++) {
-            if (sections[j].type === 'point' && sections[j].node_id) {
+            if (sections[j].type === 'point' && (sections[j].node_id || sections[j].coord)) {
               toPoint = sections[j];
               break;
             }
@@ -552,16 +562,21 @@
               category = 'bus';
             }
 
-            rawSteps.push({
-              category,
-              lineName: sec.line_name || '',
-              fromName: fromPoint.name || '',
-              fromTypes: fromPoint.node_types || [],
-              fromId: fromPoint.node_id,
-              toName: toPoint.name || '',
-              toTypes: toPoint.node_types || [],
-              toId: toPoint.node_id
-            });
+            const fromId = fromPoint.node_id || (fromPoint.coord ? `${fromPoint.coord.lat},${fromPoint.coord.lon}` : null);
+            const toId = toPoint.node_id || (toPoint.coord ? `${toPoint.coord.lat},${toPoint.coord.lon}` : null);
+
+            if (fromId && toId) {
+              rawSteps.push({
+                category,
+                lineName: sec.line_name || '',
+                fromName: fromPoint.name || '',
+                fromTypes: fromPoint.node_types || (category === 'bus' ? ['busstop'] : []),
+                fromId,
+                toName: toPoint.name || '',
+                toTypes: toPoint.node_types || (category === 'bus' ? ['busstop'] : []),
+                toId
+              });
+            }
           }
         }
       }
@@ -666,7 +681,7 @@
             const prefix = isBus ? '🚌 ' : '';
             parts.push({ type: 'line', raw: sec.line_name, html: `<span class="${badgeClass}">[${prefix}${sec.line_name}]</span>` });
           } else {
-            parts.push({ type: 'line', raw: '徒歩', html: `<span style="color:#64748b; font-size:0.72rem;">(徒歩乗換)</span>` });
+            parts.push({ type: 'line', raw: '徒歩', html: `<span style="color:#64748b; font-size:0.72rem;">(徒歩)</span>` });
           }
         }
       });
@@ -710,12 +725,11 @@
           const googleQuery = encodeURIComponent(`${dep} ${arr} バス 運賃`);
           container.innerHTML = `
             <div style="font-size:0.83rem; color:#b91c1c; background:#fee2e2; padding:10px; border-radius:6px;">
-              <strong>${missing}</strong>に該当する駅・バス停がAPIデータで見つかりませんでした。<br>
-              <span style="font-size:0.78rem; color:#7f1d1d;">※地域のコミュニティバス（金沢ふらっとバス等）の一部は駅・バス停検索APIに未収録の場合があります。</span>
+              <strong>${missing}</strong>に該当する駅・場所が見つかりませんでした。
               <div style="margin-top:8px;">
                 <a href="https://www.google.com/search?q=${googleQuery}" target="_blank" rel="noopener"
                    style="display:inline-block; background:#fff; color:#1e293b; border:1px solid #cbd5e1; padding:4px 10px; border-radius:4px; text-decoration:none; font-size:0.78rem; font-weight:600;">
-                  🔍 Googleで「${escapeHtml(dep)} → ${escapeHtml(arr)}」のバス運賃を確認して手動追加する ↗
+                  🔍 Googleで「${escapeHtml(dep)} → ${escapeHtml(arr)}」の運賃を確認する ↗
                 </a>
               </div>
             </div>
@@ -736,7 +750,7 @@
 
           selectorArea.innerHTML = `
             <div class="node-selector-box">
-              <div style="font-weight:600; color:#92400e; margin-bottom:4px;">📍 候補の駅・バス停を選択（別のバス停に切り替えて再検索できます）</div>
+              <div style="font-weight:600; color:#92400e; margin-bottom:4px;">📍 出発・到着の候補を選択（駅・バス停エリアを切り替えられます）</div>
               <label style="font-size:0.78rem;">出発の候補 (${startNodes.length}件):</label>
               <select id="startNodeSelect" onchange="executeRouteSearchBySelectedNodes()">${startOptions}</select>
               <label style="font-size:0.78rem;">到着の候補 (${goalNodes.length}件):</label>
@@ -761,7 +775,9 @@
       const goalNode = currentGoalNodes[goalIdx];
       if (!startNode || !goalNode) return;
 
-      container.innerHTML = `<div style="font-size:0.85rem; color:var(--primary);">「${escapeHtml(startNode.name)}」→「${escapeHtml(goalNode.name)}」の経路を検索中...</div>`;
+      const startDisp = startNode.fullTitle || startNode.name;
+      const goalDisp = goalNode.fullTitle || goalNode.name;
+      container.innerHTML = `<div style="font-size:0.85rem; color:var(--primary);">「${escapeHtml(startDisp)}」→「${escapeHtml(goalDisp)}」の経路を検索中...</div>`;
 
       try {
         const isTicket = document.querySelector('input[name="fareType"]:checked').value === 'ticket';
@@ -845,10 +861,17 @@
             container.appendChild(div);
           });
         } else {
+          const googleQuery = encodeURIComponent(`${startNode.name} ${goalNode.name} バス 運賃`);
           container.innerHTML = `
             <div style="font-size:0.85rem; color:var(--danger); background:#fee2e2; padding:8px; border-radius:6px;">
-              「${escapeHtml(startNode.name)}」→「${escapeHtml(goalNode.name)}」の直通・乗換ルートが見つかりませんでした。<br>
-              <span style="font-size:0.78rem; color:#7f1d1d;">※上の黄色い枠の「出発・到着の候補」を別のバス停に切り替えるか、下の「手動で追加」をご利用ください。</span>
+              「${escapeHtml(startDisp)}」→「${escapeHtml(goalDisp)}」のルートが見つかりませんでした。<br>
+              <span style="font-size:0.78rem; color:#7f1d1d;">※上の黄色い枠で別の地域（例：石川県金沢市香林坊など）を選択するか、下の「手動で追加」をご利用ください。</span>
+              <div style="margin-top:6px;">
+                <a href="https://www.google.com/search?q=${googleQuery}" target="_blank" rel="noopener"
+                   style="display:inline-block; background:#fff; color:#1e293b; border:1px solid #cbd5e1; padding:3px 8px; border-radius:4px; text-decoration:none; font-size:0.76rem; font-weight:600;">
+                  🔍 Googleで運賃を確認する ↗
+                </a>
+              </div>
             </div>
           `;
         }
