@@ -50,6 +50,8 @@
     .radio-group { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 4px; font-size: 0.85rem; }
     .radio-group label { font-weight: normal; display: flex; align-items: center; gap: 4px; margin: 0; cursor: pointer; }
     .seat-option-box { background: #f8fafc; border: 1px solid var(--border); border-radius: 6px; padding: 8px; margin-top: 6px; margin-bottom: 6px; }
+    .node-selector-box { background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 10px; margin-top: 10px; font-size: 0.84rem; }
+    .node-selector-box select { font-size: 0.85rem; padding: 6px; margin-top: 3px; margin-bottom: 8px; background: #fff; }
     .route-candidate { border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-top: 8px; display: flex; justify-content: space-between; align-items: center; background: #f8fafc; font-size: 0.85rem; gap: 8px; }
     .route-path { font-size: 0.78rem; color: #334155; margin-top: 4px; line-height: 1.45; background: #fff; padding: 6px 8px; border-radius: 4px; border: 1px solid #e2e8f0; }
     .station-badge { font-weight: 600; color: #0f172a; }
@@ -140,11 +142,11 @@
           <div class="row-2">
             <div class="form-group">
               <label for="depStation">出発（駅・バス停）</label>
-              <input type="text" id="depStation" placeholder="例: 豊洲 / 宗道" oninput="saveInputState()">
+              <input type="text" id="depStation" placeholder="例: 松任 / 豊洲" oninput="saveInputState()">
             </div>
             <div class="form-group">
               <label for="arrStation">到着（駅・バス停）</label>
-              <input type="text" id="arrStation" placeholder="例: 東京ビッグサイト" oninput="saveInputState()">
+              <input type="text" id="arrStation" placeholder="例: 香林坊 / 宗道" oninput="saveInputState()">
             </div>
           </div>
 
@@ -180,6 +182,9 @@
           </div>
 
           <button class="btn btn-primary" onclick="searchTrainRoute()">経路・金額を検索</button>
+
+          <!-- 駅・バス停の候補選択ボックス（複数候補がある場合に使用） -->
+          <div id="nodeSelectorArea"></div>
 
           <!-- 検索結果候補 -->
           <div id="routeResults" style="margin-top: 10px;"></div>
@@ -297,6 +302,8 @@
   <script>
     let items = JSON.parse(localStorage.getItem('transit_items') || '[]');
     let currentSearchCandidates = [];
+    let currentStartNodes = [];
+    let currentGoalNodes = [];
 
     window.onload = function() {
       const savedKey = localStorage.getItem('rapidapi_key');
@@ -325,7 +332,10 @@
       document.getElementById('depStation').value = '';
       document.getElementById('arrStation').value = '';
       document.getElementById('routeResults').innerHTML = '';
+      document.getElementById('nodeSelectorArea').innerHTML = '';
       currentSearchCandidates = [];
+      currentStartNodes = [];
+      currentGoalNodes = [];
       saveInputState();
     }
 
@@ -373,11 +383,14 @@
       return `${jst.getFullYear()}-${pad(jst.getMonth() + 1)}-${pad(jst.getDate())}T${pad(jst.getHours())}:${pad(jst.getMinutes())}:00`;
     }
 
-    // 駅名・バス停名の両方に対応したノードID取得関数
-    async function getNodeInfo(placeName, apiKey) {
-      // 末尾の「駅」「バス停」を除去して検索精度を高める（バス停はそのままでもヒットするため両対応）
+    // 駅名・バス停名の候補リストを最大20件取得する関数
+    async function searchNodeCandidates(placeName, apiKey) {
       const cleanName = placeName.replace(/(駅|バス停)$/, '');
-      const url = `https://navitime-transport.p.rapidapi.com/transport_node?word=${encodeURIComponent(cleanName)}`;
+      const params = new URLSearchParams({
+        word: cleanName,
+        limit: '20'
+      });
+      const url = `https://navitime-transport.p.rapidapi.com/transport_node?${params.toString()}`;
       const res = await fetch(url, {
         headers: {
           'X-RapidAPI-Key': apiKey,
@@ -389,25 +402,44 @@
         throw new Error(`駅・バス停検索APIエラー (${res.status}): ${errBody}`);
       }
       const data = await res.json();
-      if (data.items && data.items.length > 0) {
-        // ユーザーが明示的に「〇〇駅」と入力した場合は駅ノードを優先
-        if (/駅$/.test(placeName)) {
-          const stationNode = data.items.find(it => (it.types || []).includes('station'));
-          if (stationNode) return stationNode;
-        }
-        return data.items[0];
+      let list = data.items || [];
+
+      // ユーザーが「〇〇駅」と明示した場合は駅を先頭に並べ替え
+      if (/駅$/.test(placeName)) {
+        list.sort((a, b) => {
+          const aSt = (a.types || []).includes('station') ? 0 : 1;
+          const bSt = (b.types || []).includes('station') ? 0 : 1;
+          return aSt - bSt;
+        });
       }
-      return null;
+      return list;
     }
 
-    // ノードの種別（駅かバス停か）に応じて名称を整形する関数
-    function formatPointLabel(name, types, rawInput = '') {
+    // 候補ノードの表示用ラベル（駅かバス停か、運営会社や都道府県がわかるように整形）
+    function formatNodeOptionLabel(node) {
+      const types = node.types || [];
+      const isBus = types.includes('busstop') && !types.includes('station');
+      const isStation = types.includes('station');
+      const icon = isBus ? '🚌 [バス停]' : (isStation ? '🚃 [駅]' : '📍');
+
+      // 運営会社や路線情報・住所ヒントがあれば括弧で添える
+      let hint = '';
+      if (Array.isArray(node.transport_companies) && node.transport_companies.length > 0) {
+        hint = node.transport_companies.map(c => c.name).join('/');
+      } else if (node.address_name) {
+        hint = node.address_name;
+      }
+      return `${icon} ${node.name}${hint ? ` (${hint})` : ''}`;
+    }
+
+    // ノードの種別（駅かバス停か）に応じて請求書用名称を整形する関数
+    function formatPointLabel(name, types, rawInput = '', isBusCategory = false) {
       const clean = (name || rawInput).replace(/駅$/, '');
       if (!clean) return '';
-      // バス停（busstop）の場合や、すでに「バス停」「前」「入口」「病院」「空港」等で終わる場合は「駅」を付けない
+      if (isBusCategory) return clean;
       const isBusStop = Array.isArray(types) && types.includes('busstop') && !types.includes('station');
       if (isBusStop) return clean;
-      if (/(前|入口|出口|ターミナル|センター|空港|サーキット|ホテル|公園|大学|病院|市役所|町役場|区役所|バス停)$/.test(clean)) {
+      if (/(前|入口|出口|ターミナル|センター|空港|サーキット|ホテル|公園|大学|病院|市役所|町役場|区役所|バス停|香林坊|片町|兼六園)$/.test(clean)) {
         return clean;
       }
       return `${clean}駅`;
@@ -463,7 +495,6 @@
       };
     }
 
-    // 経路のsectionsを解析し、「在来線」「新幹線」「有料特急」「バス」に区間分割する関数
     function extractRouteSegments(sections) {
       if (!Array.isArray(sections)) return [];
       const rawSteps = [];
@@ -514,7 +545,6 @@
       for (const step of rawSteps) {
         if (merged.length > 0) {
           const prev = merged[merged.length - 1];
-          // 連続する在来線同士は1つの区間として結合
           if (prev.category === 'train' && step.category === 'train') {
             prev.toName = step.toName;
             prev.toTypes = step.toTypes;
@@ -522,7 +552,6 @@
             prev.lines.push(step.lineName);
             continue;
           }
-          // 連続する新幹線同士は1区間に結合
           if (prev.category === 'shinkansen' && step.category === 'shinkansen') {
             prev.toName = step.toName;
             prev.toTypes = step.toTypes;
@@ -546,7 +575,6 @@
       return merged;
     }
 
-    // 単一区間（分割後）の正確な運賃（電車・バス・新幹線）をAPIから取得する関数
     async function fetchSingleSegmentFare(seg, isTicket, seatType, apiKey) {
       const startTime = getFormattedNowJST();
       const params = new URLSearchParams({
@@ -620,14 +648,17 @@
       return parts.map(p => p.html).join(' → ');
     }
 
+    // ステップ1: まず出発地・到着地の候補リストを検索し、選択UIを表示した上で経路検索を実行する
     async function searchTrainRoute() {
       const dep = document.getElementById('depStation').value.trim();
       const arr = document.getElementById('arrStation').value.trim();
       const apiKey = localStorage.getItem('rapidapi_key');
       const container = document.getElementById('routeResults');
+      const selectorArea = document.getElementById('nodeSelectorArea');
       
       saveInputState();
-      container.innerHTML = '<div style="font-size:0.85rem; color:var(--primary);">駅・バス停情報と経路を検索中...</div>';
+      selectorArea.innerHTML = '';
+      container.innerHTML = '<div style="font-size:0.85rem; color:var(--primary);">駅・バス停の候補を検索中...</div>';
 
       if (!dep || !arr) {
         alert('出発地と到着地を入力してください。');
@@ -645,20 +676,63 @@
       }
 
       try {
-        const [startNode, goalNode] = await Promise.all([
-          getNodeInfo(dep, apiKey),
-          getNodeInfo(arr, apiKey)
+        const [startNodes, goalNodes] = await Promise.all([
+          searchNodeCandidates(dep, apiKey),
+          searchNodeCandidates(arr, apiKey)
         ]);
 
-        if (!startNode) {
-          container.innerHTML = `<div style="font-size:0.85rem; color:var(--danger);">出発地「${dep}」が見つかりませんでした。</div>`;
+        if (startNodes.length === 0) {
+          container.innerHTML = `<div style="font-size:0.85rem; color:var(--danger);">出発地「${dep}」に該当する駅・バス停が見つかりませんでした。</div>`;
           return;
         }
-        if (!goalNode) {
-          container.innerHTML = `<div style="font-size:0.85rem; color:var(--danger);">到着地「${arr}」が見つかりませんでした。</div>`;
+        if (goalNodes.length === 0) {
+          container.innerHTML = `<div style="font-size:0.85rem; color:var(--danger);">到着地「${arr}」に該当する駅・バス停が見つかりませんでした。</div>`;
           return;
         }
 
+        currentStartNodes = startNodes;
+        currentGoalNodes = goalNodes;
+
+        // 複数候補がある場合（またはバス停候補が含まれる場合）に切り替えプルダウンを表示
+        if (startNodes.length > 1 || goalNodes.length > 1) {
+          const startOptions = startNodes.map((n, idx) =>
+            `<option value="${idx}">${escapeHtml(formatNodeOptionLabel(n))}</option>`
+          ).join('');
+          const goalOptions = goalNodes.map((n, idx) =>
+            `<option value="${idx}">${escapeHtml(formatNodeOptionLabel(n))}</option>`
+          ).join('');
+
+          selectorArea.innerHTML = `
+            <div class="node-selector-box">
+              <div style="font-weight:600; color:#92400e; margin-bottom:4px;">📍 候補の駅・バス停を選択（別のバス停に切り替えて再検索できます）</div>
+              <label style="font-size:0.78rem;">出発の候補 (${startNodes.length}件):</label>
+              <select id="startNodeSelect" onchange="executeRouteSearchBySelectedNodes()">${startOptions}</select>
+              <label style="font-size:0.78rem;">到着の候補 (${goalNodes.length}件):</label>
+              <select id="goalNodeSelect" onchange="executeRouteSearchBySelectedNodes()">${goalOptions}</select>
+            </div>
+          `;
+        }
+
+        await executeRouteSearchBySelectedNodes();
+      } catch (err) {
+        container.innerHTML = `<div style="font-size:0.8rem; color:#b91c1c; background:#fee2e2; padding:8px; border-radius:4px; word-break:break-all;">${err.message}</div>`;
+      }
+    }
+
+    // ステップ2: 選択されたノードID同士で実際の経路・運賃検索を実行する
+    async function executeRouteSearchBySelectedNodes() {
+      const apiKey = localStorage.getItem('rapidapi_key');
+      const container = document.getElementById('routeResults');
+      const startIdx = document.getElementById('startNodeSelect') ? parseInt(document.getElementById('startNodeSelect').value, 10) : 0;
+      const goalIdx = document.getElementById('goalNodeSelect') ? parseInt(document.getElementById('goalNodeSelect').value, 10) : 0;
+
+      const startNode = currentStartNodes[startIdx];
+      const goalNode = currentGoalNodes[goalIdx];
+      if (!startNode || !goalNode) return;
+
+      container.innerHTML = `<div style="font-size:0.85rem; color:var(--primary);">「${escapeHtml(startNode.name)}」→「${escapeHtml(goalNode.name)}」の経路を検索中...</div>`;
+
+      try {
         const isTicket = document.querySelector('input[name="fareType"]:checked').value === 'ticket';
         const busOk = document.getElementById('busOk').checked;
         const expressOk = document.getElementById('expressOk').checked;
@@ -740,7 +814,12 @@
             container.appendChild(div);
           });
         } else {
-          container.innerHTML = '<div style="font-size:0.85rem; color:var(--text-sub);">指定条件での経路が見つかりませんでした。</div>';
+          container.innerHTML = `
+            <div style="font-size:0.85rem; color:var(--danger); background:#fee2e2; padding:8px; border-radius:6px;">
+              「${escapeHtml(startNode.name)}」→「${escapeHtml(goalNode.name)}」の直通・乗換ルートが見つかりませんでした。<br>
+              <span style="font-size:0.78rem; color:#7f1d1d;">※上の黄色い枠の「出発・到着の候補」を別のバス停（例：松任駅北口／松任駅南口など）に切り替えると見つかる場合があります。</span>
+            </div>
+          `;
         }
       } catch (err) {
         container.innerHTML = `<div style="font-size:0.8rem; color:#b91c1c; background:#fee2e2; padding:8px; border-radius:4px; word-break:break-all;">${err.message}</div>`;
@@ -758,8 +837,13 @@
       const item = currentSearchCandidates[index];
       if (!item) return;
 
-      const depInput = document.getElementById('depStation').value.trim();
-      const arrInput = document.getElementById('arrStation').value.trim();
+      const startIdx = document.getElementById('startNodeSelect') ? parseInt(document.getElementById('startNodeSelect').value, 10) : 0;
+      const goalIdx = document.getElementById('goalNodeSelect') ? parseInt(document.getElementById('goalNodeSelect').value, 10) : 0;
+      const startNode = currentStartNodes[startIdx];
+      const goalNode = currentGoalNodes[goalIdx];
+
+      const depInput = startNode ? startNode.name : document.getElementById('depStation').value.trim();
+      const arrInput = goalNode ? goalNode.name : document.getElementById('arrStation').value.trim();
       const isRound = document.getElementById('roundTrip').checked;
       const isTicket = document.querySelector('input[name="fareType"]:checked').value === 'ticket';
       const seatTypeEl = document.querySelector('input[name="seatType"]:checked');
@@ -770,13 +854,13 @@
       const segments = extractRouteSegments(item.sections);
       const hasSplitTarget = segments.length > 1 && segments.some(s => s.category !== 'train');
 
-      // 1区間のみ、または在来線のみの場合はAPI再呼び出しせず即座に1行追加
       if (!hasSplitTarget) {
         const { totalFare } = calculateNavitimeTotalFare(item, isTicket, seatType);
         const actualFare = isRound ? totalFare * 2 : totalFare;
         const seg = segments[0];
         const category = seg ? seg.category : 'train';
         const itemType = getCategoryItemType(category);
+        const isBusCat = category === 'bus';
 
         let seatSuffix = '';
         if (category === 'shinkansen' || category === 'express') {
@@ -784,11 +868,11 @@
         }
 
         const fromLabel = seg
-          ? formatPointLabel(seg.fromName, seg.fromTypes, depInput)
-          : formatPointLabel(depInput, [], depInput);
+          ? formatPointLabel(seg.fromName, seg.fromTypes, depInput, isBusCat)
+          : formatPointLabel(depInput, startNode?.types || [], depInput, isBusCat);
         const toLabel = seg
-          ? formatPointLabel(seg.toName, seg.toTypes, arrInput)
-          : formatPointLabel(arrInput, [], arrInput);
+          ? formatPointLabel(seg.toName, seg.toTypes, arrInput, isBusCat)
+          : formatPointLabel(arrInput, goalNode?.types || [], arrInput, isBusCat);
 
         const desc = isRound
           ? `（${fromLabel}⇔${toLabel}${seatSuffix}）往復`
@@ -799,7 +883,6 @@
         return;
       }
 
-      // 電車＋バス、または電車＋新幹線などの複合ルート → 区間ごとに運賃を取得して順番に行追加
       const btn = document.getElementById(`addBtn_${index}`);
       if (btn) {
         btn.disabled = true;
@@ -815,14 +898,15 @@
           const unitFare = segFares[idx] || 0;
           const actualFare = isRound ? unitFare * 2 : unitFare;
           const itemType = getCategoryItemType(seg.category);
+          const isBusCat = seg.category === 'bus';
 
           let seatSuffix = '';
           if (seg.category === 'shinkansen' || seg.category === 'express') {
             seatSuffix = seatType === 'reserved' ? '・指定席' : '・自由席';
           }
 
-          const fromLabel = formatPointLabel(seg.fromName, seg.fromTypes);
-          const toLabel = formatPointLabel(seg.toName, seg.toTypes);
+          const fromLabel = formatPointLabel(seg.fromName, seg.fromTypes, '', isBusCat);
+          const toLabel = formatPointLabel(seg.toName, seg.toTypes, '', isBusCat);
 
           const desc = isRound
             ? `（${fromLabel}⇔${toLabel}${seatSuffix}）往復`
@@ -862,8 +946,9 @@
         return;
       }
       const actualFare = isRound ? fare * 2 : fare;
-      const fromLabel = type === 'バス代' ? formatPointLabel(dep, ['busstop'], dep) : formatPointLabel(dep, ['station'], dep);
-      const toLabel = type === 'バス代' ? formatPointLabel(arr, ['busstop'], arr) : formatPointLabel(arr, ['station'], arr);
+      const isBusCat = type === 'バス代';
+      const fromLabel = formatPointLabel(dep, isBusCat ? ['busstop'] : ['station'], dep, isBusCat);
+      const toLabel = formatPointLabel(arr, isBusCat ? ['busstop'] : ['station'], arr, isBusCat);
       const desc = isRound ? `（${fromLabel}⇔${toLabel}）往復` : `（${fromLabel}→${toLabel}）`;
 
       addItem({
