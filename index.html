@@ -20,7 +20,7 @@
     body { background-color: var(--bg); color: var(--text); padding: 12px; line-height: 1.5; }
     .container { max-width: 1280px; margin: 0 auto; display: grid; grid-template-columns: 1fr; gap: 16px; }
     @media (min-width: 960px) {
-      .container { grid-template-columns: 420px 1fr; align-items: start; }
+      .container { grid-template-columns: 430px 1fr; align-items: start; }
     }
     .card { background: var(--card-bg); border-radius: 10px; border: 1px solid var(--border); padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); margin-bottom: 16px; }
     h1 { font-size: 1.2rem; font-weight: bold; margin-bottom: 8px; color: #0f172a; }
@@ -49,11 +49,12 @@
     .check-group { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; margin-top: 6px; }
     .radio-group { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 4px; font-size: 0.85rem; }
     .radio-group label { font-weight: normal; display: flex; align-items: center; gap: 4px; margin: 0; cursor: pointer; }
-    .seat-option-box { background: #f8fafc; border: 1px solid var(--border); border-radius: 6px; padding: 8px; margin-top: 6px; margin-bottom: 8px; }
+    .seat-option-box { background: #f8fafc; border: 1px solid var(--border); border-radius: 6px; padding: 8px; margin-top: 6px; margin-bottom: 6px; }
     .route-candidate { border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-top: 8px; display: flex; justify-content: space-between; align-items: center; background: #f8fafc; font-size: 0.85rem; gap: 8px; }
     .route-path { font-size: 0.78rem; color: #334155; margin-top: 4px; line-height: 1.45; background: #fff; padding: 6px 8px; border-radius: 4px; border: 1px solid #e2e8f0; }
     .station-badge { font-weight: 600; color: #0f172a; }
     .line-badge { color: #2563eb; font-size: 0.74rem; }
+    .bus-badge { color: #059669; font-size: 0.74rem; font-weight: 600; }
     .split-badge { display: inline-block; background: #dbeafe; color: #1e40af; font-size: 0.7rem; font-weight: 600; padding: 1px 6px; border-radius: 4px; margin-left: 4px; }
 
     /* テーブル・インライン編集用スタイル */
@@ -130,29 +131,34 @@
         </div>
 
         <div class="tabs">
-          <div class="tab active" onclick="switchTab('train')">電車代（乗換検索）</div>
-          <div class="tab" onclick="switchTab('taxi')">タクシー・その他</div>
+          <div class="tab active" onclick="switchTab('train')">電車・バス（乗換検索）</div>
+          <div class="tab" onclick="switchTab('taxi')">タクシー・その他手入力</div>
         </div>
 
-        <!-- タブ1: 電車代 -->
+        <!-- タブ1: 電車・バス検索 -->
         <div id="trainTab" class="tab-content active">
           <div class="row-2">
             <div class="form-group">
-              <label for="depStation">出発駅</label>
-              <input type="text" id="depStation" placeholder="例: 鴫野" oninput="saveInputState()">
+              <label for="depStation">出発（駅・バス停）</label>
+              <input type="text" id="depStation" placeholder="例: 豊洲 / 宗道" oninput="saveInputState()">
             </div>
             <div class="form-group">
-              <label for="arrStation">到着駅</label>
-              <input type="text" id="arrStation" placeholder="例: 千葉みなと" oninput="saveInputState()">
+              <label for="arrStation">到着（駅・バス停）</label>
+              <input type="text" id="arrStation" placeholder="例: 東京ビッグサイト" oninput="saveInputState()">
             </div>
           </div>
 
           <div class="form-group">
             <label>運賃区分</label>
             <div class="radio-group">
-              <label><input type="radio" name="fareType" value="ticket" checked> 切符運賃（高め）</label>
+              <label><input type="radio" name="fareType" value="ticket" checked> 切符・現金運賃（高め）</label>
               <label><input type="radio" name="fareType" value="ic"> IC運賃</label>
             </div>
+          </div>
+
+          <div class="check-group">
+            <input type="checkbox" id="busOk" checked>
+            <label for="busOk" style="margin:0; font-weight:normal; cursor:pointer;">路線バス・高速バスの利用を許可する</label>
           </div>
 
           <div class="check-group">
@@ -161,7 +167,7 @@
           </div>
 
           <div id="seatOptions" class="seat-option-box" style="display: none;">
-            <label style="font-size:0.78rem; color:var(--text-sub); margin-bottom:4px;">特急・新幹線の座席基準（追加時に在来線と新幹線を自動分割します）</label>
+            <label style="font-size:0.78rem; color:var(--text-sub); margin-bottom:4px;">特急・新幹線の座席基準（追加時に在来線・新幹線・バスを自動分割）</label>
             <div class="radio-group">
               <label><input type="radio" name="seatType" value="unreserved" checked> 自由席優先</label>
               <label><input type="radio" name="seatType" value="reserved"> 普通車指定席</label>
@@ -179,10 +185,15 @@
           <div id="routeResults" style="margin-top: 10px;"></div>
 
           <div style="margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--border);">
-            <label style="font-size:0.8rem; color:var(--text-sub);">※手動で運賃を即追加する場合:</label>
-            <div class="row-2">
-              <input type="number" id="manualTrainFare" placeholder="税込運賃 (円)">
-              <button class="btn btn-sm btn-success" style="width:100%;" onclick="addManualTrain()">手動で追加</button>
+            <label style="font-size:0.8rem; color:var(--text-sub);">※手動で電車・バス運賃を即追加する場合:</label>
+            <div style="display: grid; grid-template-columns: 95px 1fr 85px; gap: 6px;">
+              <select id="manualTransitType" style="padding: 6px; font-size: 0.85rem;">
+                <option value="電車代">電車代</option>
+                <option value="バス代">バス代</option>
+                <option value="新幹線代">新幹線代</option>
+              </select>
+              <input type="number" id="manualTrainFare" placeholder="税込運賃(円)">
+              <button class="btn btn-sm btn-success" style="width:100%;" onclick="addManualTrain()">追加</button>
             </div>
           </div>
         </div>
@@ -193,10 +204,10 @@
             <label>区分</label>
             <select id="customType">
               <option value="タクシー代">タクシー代</option>
+              <option value="バス代">バス代</option>
               <option value="電車代">電車代</option>
               <option value="新幹線代">新幹線代</option>
               <option value="特急電車代">特急電車代</option>
-              <option value="バス代">バス代</option>
               <option value="その他実費">その他実費</option>
             </select>
           </div>
@@ -362,8 +373,10 @@
       return `${jst.getFullYear()}-${pad(jst.getMonth() + 1)}-${pad(jst.getDate())}T${pad(jst.getHours())}:${pad(jst.getMinutes())}:00`;
     }
 
-    async function getStationId(stationName, apiKey) {
-      const cleanName = stationName.replace(/駅$/, '');
+    // 駅名・バス停名の両方に対応したノードID取得関数
+    async function getNodeInfo(placeName, apiKey) {
+      // 末尾の「駅」「バス停」を除去して検索精度を高める（バス停はそのままでもヒットするため両対応）
+      const cleanName = placeName.replace(/(駅|バス停)$/, '');
       const url = `https://navitime-transport.p.rapidapi.com/transport_node?word=${encodeURIComponent(cleanName)}`;
       const res = await fetch(url, {
         headers: {
@@ -373,13 +386,31 @@
       });
       if (!res.ok) {
         const errBody = await res.text();
-        throw new Error(`駅検索APIエラー (${res.status}): ${errBody}`);
+        throw new Error(`駅・バス停検索APIエラー (${res.status}): ${errBody}`);
       }
       const data = await res.json();
       if (data.items && data.items.length > 0) {
-        return data.items[0].id;
+        // ユーザーが明示的に「〇〇駅」と入力した場合は駅ノードを優先
+        if (/駅$/.test(placeName)) {
+          const stationNode = data.items.find(it => (it.types || []).includes('station'));
+          if (stationNode) return stationNode;
+        }
+        return data.items[0];
       }
       return null;
+    }
+
+    // ノードの種別（駅かバス停か）に応じて名称を整形する関数
+    function formatPointLabel(name, types, rawInput = '') {
+      const clean = (name || rawInput).replace(/駅$/, '');
+      if (!clean) return '';
+      // バス停（busstop）の場合や、すでに「バス停」「前」「入口」「病院」「空港」等で終わる場合は「駅」を付けない
+      const isBusStop = Array.isArray(types) && types.includes('busstop') && !types.includes('station');
+      if (isBusStop) return clean;
+      if (/(前|入口|出口|ターミナル|センター|空港|サーキット|ホテル|公園|大学|病院|市役所|町役場|区役所|バス停)$/.test(clean)) {
+        return clean;
+      }
+      return `${clean}駅`;
     }
 
     function calculateNavitimeTotalFare(routeItem, isTicket, seatType) {
@@ -432,6 +463,7 @@
       };
     }
 
+    // 経路のsectionsを解析し、「在来線」「新幹線」「有料特急」「バス」に区間分割する関数
     function extractRouteSegments(sections) {
       if (!Array.isArray(sections)) return [];
       const rawSteps = [];
@@ -460,14 +492,18 @@
               category = 'shinkansen';
             } else if (sec.move === 'express_train' || sec.move === 'liner') {
               category = 'express';
+            } else if (sec.move === 'local_bus' || sec.move === 'highway_bus' || sec.move === 'bus' || sec.move === 'shuttle_bus') {
+              category = 'bus';
             }
 
             rawSteps.push({
               category,
               lineName: sec.line_name || '',
-              fromName: (fromPoint.name || '').replace(/駅$/, ''),
+              fromName: fromPoint.name || '',
+              fromTypes: fromPoint.node_types || [],
               fromId: fromPoint.node_id,
-              toName: (toPoint.name || '').replace(/駅$/, ''),
+              toName: toPoint.name || '',
+              toTypes: toPoint.node_types || [],
               toId: toPoint.node_id
             });
           }
@@ -478,14 +514,18 @@
       for (const step of rawSteps) {
         if (merged.length > 0) {
           const prev = merged[merged.length - 1];
+          // 連続する在来線同士は1つの区間として結合
           if (prev.category === 'train' && step.category === 'train') {
             prev.toName = step.toName;
+            prev.toTypes = step.toTypes;
             prev.toId = step.toId;
             prev.lines.push(step.lineName);
             continue;
           }
+          // 連続する新幹線同士は1区間に結合
           if (prev.category === 'shinkansen' && step.category === 'shinkansen') {
             prev.toName = step.toName;
+            prev.toTypes = step.toTypes;
             prev.toId = step.toId;
             prev.lines.push(step.lineName);
             continue;
@@ -494,8 +534,10 @@
         merged.push({
           category: step.category,
           fromName: step.fromName,
+          fromTypes: step.fromTypes,
           fromId: step.fromId,
           toName: step.toName,
+          toTypes: step.toTypes,
           toId: step.toId,
           lines: [step.lineName]
         });
@@ -504,6 +546,7 @@
       return merged;
     }
 
+    // 単一区間（分割後）の正確な運賃（電車・バス・新幹線）をAPIから取得する関数
     async function fetchSingleSegmentFare(seg, isTicket, seatType, apiKey) {
       const startTime = getFormattedNowJST();
       const params = new URLSearchParams({
@@ -514,6 +557,8 @@
       });
 
       if (seg.category === 'train') {
+        params.append('unuse', 'superexpress_train.express_train.local_bus.highway_bus');
+      } else if (seg.category === 'bus') {
         params.append('unuse', 'superexpress_train.express_train');
       }
 
@@ -540,6 +585,12 @@
       } else if (seg.category === 'express') {
         const found = data.items.find(it => ((it.summary?.move?.move_type) || []).includes('express_train'));
         if (found) targetItem = found;
+      } else if (seg.category === 'bus') {
+        const found = data.items.find(it => {
+          const mt = it.summary?.move?.move_type || [];
+          return mt.includes('local_bus') || mt.includes('highway_bus') || mt.includes('bus');
+        });
+        if (found) targetItem = found;
       }
 
       const { totalFare } = calculateNavitimeTotalFare(targetItem, isTicket, seatType);
@@ -551,13 +602,16 @@
       const parts = [];
       sections.forEach(sec => {
         if (sec.type === 'point' && sec.name) {
-          const cleanStation = sec.name.replace(/駅$/, '');
-          if (parts.length === 0 || parts[parts.length - 1].raw !== cleanStation) {
-            parts.push({ type: 'station', raw: cleanStation, html: `<span class="station-badge">${cleanStation}</span>` });
+          const cleanPoint = sec.name.replace(/駅$/, '');
+          if (parts.length === 0 || parts[parts.length - 1].raw !== cleanPoint) {
+            parts.push({ type: 'station', raw: cleanPoint, html: `<span class="station-badge">${cleanPoint}</span>` });
           }
         } else if (sec.type === 'move' && sec.line_name) {
           if (sec.move !== 'walk') {
-            parts.push({ type: 'line', raw: sec.line_name, html: `<span class="line-badge">[${sec.line_name}]</span>` });
+            const isBus = sec.move === 'local_bus' || sec.move === 'highway_bus' || sec.move === 'bus' || sec.move === 'shuttle_bus';
+            const badgeClass = isBus ? 'bus-badge' : 'line-badge';
+            const prefix = isBus ? '🚌 ' : '';
+            parts.push({ type: 'line', raw: sec.line_name, html: `<span class="${badgeClass}">[${prefix}${sec.line_name}]</span>` });
           } else {
             parts.push({ type: 'line', raw: '徒歩', html: `<span style="color:#64748b; font-size:0.72rem;">(徒歩乗換)</span>` });
           }
@@ -573,10 +627,10 @@
       const container = document.getElementById('routeResults');
       
       saveInputState();
-      container.innerHTML = '<div style="font-size:0.85rem; color:var(--primary);">駅情報と経路を検索中...</div>';
+      container.innerHTML = '<div style="font-size:0.85rem; color:var(--primary);">駅・バス停情報と経路を検索中...</div>';
 
       if (!dep || !arr) {
-        alert('出発駅と到着駅を入力してください。');
+        alert('出発地と到着地を入力してください。');
         container.innerHTML = '';
         return;
       }
@@ -591,35 +645,43 @@
       }
 
       try {
-        const [startId, goalId] = await Promise.all([
-          getStationId(dep, apiKey),
-          getStationId(arr, apiKey)
+        const [startNode, goalNode] = await Promise.all([
+          getNodeInfo(dep, apiKey),
+          getNodeInfo(arr, apiKey)
         ]);
 
-        if (!startId) {
-          container.innerHTML = `<div style="font-size:0.85rem; color:var(--danger);">出発駅「${dep}」が見つかりませんでした。</div>`;
+        if (!startNode) {
+          container.innerHTML = `<div style="font-size:0.85rem; color:var(--danger);">出発地「${dep}」が見つかりませんでした。</div>`;
           return;
         }
-        if (!goalId) {
-          container.innerHTML = `<div style="font-size:0.85rem; color:var(--danger);">到着駅「${arr}」が見つかりませんでした。</div>`;
+        if (!goalNode) {
+          container.innerHTML = `<div style="font-size:0.85rem; color:var(--danger);">到着地「${arr}」が見つかりませんでした。</div>`;
           return;
         }
 
         const isTicket = document.querySelector('input[name="fareType"]:checked').value === 'ticket';
+        const busOk = document.getElementById('busOk').checked;
         const expressOk = document.getElementById('expressOk').checked;
         const seatTypeEl = document.querySelector('input[name="seatType"]:checked');
         const seatType = seatTypeEl ? seatTypeEl.value : 'unreserved';
         const startTime = getFormattedNowJST();
 
         const params = new URLSearchParams({
-          start: startId,
-          goal: goalId,
+          start: startNode.id,
+          goal: goalNode.id,
           start_time: startTime,
           limit: '3'
         });
 
+        const unuseList = [];
         if (!expressOk) {
-          params.append('unuse', 'superexpress_train.express_train');
+          unuseList.push('superexpress_train', 'express_train');
+        }
+        if (!busOk) {
+          unuseList.push('local_bus', 'highway_bus');
+        }
+        if (unuseList.length > 0) {
+          params.append('unuse', unuseList.join('.'));
         }
 
         const url = `https://navitime-route-totalnavi.p.rapidapi.com/route_transit?${params.toString()}`;
@@ -647,10 +709,10 @@
             const { baseFare, expressCharge, totalFare } = calculateNavitimeTotalFare(item, isTicket, seatType);
             const routePathHtml = buildDetailedRouteHtml(item.sections);
             const segments = extractRouteSegments(item.sections);
-            const hasExpressSeg = segments.some(s => s.category !== 'train');
+            const hasSplitTarget = segments.length > 1 && segments.some(s => s.category !== 'train');
 
             const seatLabel = seatType === 'reserved' ? '指定席' : '自由席';
-            const splitHint = (hasExpressSeg && segments.length > 1)
+            const splitHint = hasSplitTarget
               ? `<span class="split-badge">追加時に${segments.length}区間へ自動分割</span>`
               : '';
 
@@ -685,12 +747,19 @@
       }
     }
 
+    function getCategoryItemType(category) {
+      if (category === 'shinkansen') return '新幹線代';
+      if (category === 'express') return '特急電車代';
+      if (category === 'bus') return 'バス代';
+      return '電車代';
+    }
+
     async function addCandidateRoute(index) {
       const item = currentSearchCandidates[index];
       if (!item) return;
 
-      const depInput = document.getElementById('depStation').value.trim().replace(/駅$/, '');
-      const arrInput = document.getElementById('arrStation').value.trim().replace(/駅$/, '');
+      const depInput = document.getElementById('depStation').value.trim();
+      const arrInput = document.getElementById('arrStation').value.trim();
       const isRound = document.getElementById('roundTrip').checked;
       const isTicket = document.querySelector('input[name="fareType"]:checked').value === 'ticket';
       const seatTypeEl = document.querySelector('input[name="seatType"]:checked');
@@ -699,33 +768,38 @@
       const apiKey = localStorage.getItem('rapidapi_key');
 
       const segments = extractRouteSegments(item.sections);
-      const hasExpressSeg = segments.some(s => s.category !== 'train');
+      const hasSplitTarget = segments.length > 1 && segments.some(s => s.category !== 'train');
 
-      if (!hasExpressSeg || segments.length <= 1) {
+      // 1区間のみ、または在来線のみの場合はAPI再呼び出しせず即座に1行追加
+      if (!hasSplitTarget) {
         const { totalFare } = calculateNavitimeTotalFare(item, isTicket, seatType);
         const actualFare = isRound ? totalFare * 2 : totalFare;
+        const seg = segments[0];
+        const category = seg ? seg.category : 'train';
+        const itemType = getCategoryItemType(category);
 
-        let itemType = '電車代';
         let seatSuffix = '';
-        if (segments.length === 1 && segments[0].category === 'shinkansen') {
-          itemType = '新幹線代';
-          seatSuffix = seatType === 'reserved' ? '・指定席' : '・自由席';
-        } else if (segments.length === 1 && segments[0].category === 'express') {
-          itemType = '特急電車代';
+        if (category === 'shinkansen' || category === 'express') {
           seatSuffix = seatType === 'reserved' ? '・指定席' : '・自由席';
         }
 
-        const fromName = segments[0]?.fromName || depInput;
-        const toName = segments[0]?.toName || arrInput;
+        const fromLabel = seg
+          ? formatPointLabel(seg.fromName, seg.fromTypes, depInput)
+          : formatPointLabel(depInput, [], depInput);
+        const toLabel = seg
+          ? formatPointLabel(seg.toName, seg.toTypes, arrInput)
+          : formatPointLabel(arrInput, [], arrInput);
+
         const desc = isRound
-          ? `（${fromName}駅⇔${toName}駅${seatSuffix}）往復`
-          : `（${fromName}駅→${toName}駅${seatSuffix}）`;
+          ? `（${fromLabel}⇔${toLabel}${seatSuffix}）往復`
+          : `（${fromLabel}→${toLabel}${seatSuffix}）`;
 
         addItem({ cast, type: itemType, desc, taxIn: actualFare, date: '' });
         document.getElementById('routeResults').innerHTML = '';
         return;
       }
 
+      // 電車＋バス、または電車＋新幹線などの複合ルート → 区間ごとに運賃を取得して順番に行追加
       const btn = document.getElementById(`addBtn_${index}`);
       if (btn) {
         btn.disabled = true;
@@ -740,20 +814,19 @@
         segments.forEach((seg, idx) => {
           const unitFare = segFares[idx] || 0;
           const actualFare = isRound ? unitFare * 2 : unitFare;
+          const itemType = getCategoryItemType(seg.category);
 
-          let itemType = '電車代';
           let seatSuffix = '';
-          if (seg.category === 'shinkansen') {
-            itemType = '新幹線代';
-            seatSuffix = seatType === 'reserved' ? '・指定席' : '・自由席';
-          } else if (seg.category === 'express') {
-            itemType = '特急電車代';
+          if (seg.category === 'shinkansen' || seg.category === 'express') {
             seatSuffix = seatType === 'reserved' ? '・指定席' : '・自由席';
           }
 
+          const fromLabel = formatPointLabel(seg.fromName, seg.fromTypes);
+          const toLabel = formatPointLabel(seg.toName, seg.toTypes);
+
           const desc = isRound
-            ? `（${seg.fromName}駅⇔${seg.toName}駅${seatSuffix}）往復`
-            : `（${seg.fromName}駅→${seg.toName}駅${seatSuffix}）`;
+            ? `（${fromLabel}⇔${toLabel}${seatSuffix}）往復`
+            : `（${fromLabel}→${toLabel}${seatSuffix}）`;
 
           items.push({
             cast,
@@ -777,8 +850,9 @@
     }
 
     function addManualTrain() {
-      const dep = document.getElementById('depStation').value.trim().replace(/駅$/, '');
-      const arr = document.getElementById('arrStation').value.trim().replace(/駅$/, '');
+      const dep = document.getElementById('depStation').value.trim();
+      const arr = document.getElementById('arrStation').value.trim();
+      const type = document.getElementById('manualTransitType').value;
       const fare = parseInt(document.getElementById('manualTrainFare').value, 10);
       const isRound = document.getElementById('roundTrip').checked;
       const cast = document.getElementById('castName').value.trim() || '未指定';
@@ -788,11 +862,13 @@
         return;
       }
       const actualFare = isRound ? fare * 2 : fare;
-      const desc = isRound ? `（${dep}駅⇔${arr}駅）往復` : `（${dep}駅→${arr}駅）`;
+      const fromLabel = type === 'バス代' ? formatPointLabel(dep, ['busstop'], dep) : formatPointLabel(dep, ['station'], dep);
+      const toLabel = type === 'バス代' ? formatPointLabel(arr, ['busstop'], arr) : formatPointLabel(arr, ['station'], arr);
+      const desc = isRound ? `（${fromLabel}⇔${toLabel}）往復` : `（${fromLabel}→${toLabel}）`;
 
       addItem({
         cast: cast,
-        type: '電車代',
+        type: type,
         desc: desc,
         taxIn: actualFare,
         date: ''
@@ -827,7 +903,6 @@
       renderTable();
     }
 
-    // 明細一覧のインライン編集・微調整用ハンドラ
     function updateItemField(index, field, value) {
       if (!items[index]) return;
       if (field === 'taxIn') {
@@ -840,7 +915,6 @@
       renderTable();
     }
 
-    // 明細行の上下並び替え
     function moveItem(index, direction) {
       const targetIndex = index + direction;
       if (targetIndex < 0 || targetIndex >= items.length) return;
@@ -882,13 +956,12 @@
       tbody.innerHTML = '';
 
       let totalTaxIn = 0;
-      const typeOptions = ['電車代', '新幹線代', '特急電車代', 'タクシー代', 'バス代', 'その他実費'];
+      const typeOptions = ['電車代', 'バス代', '新幹線代', '特急電車代', 'タクシー代', 'その他実費'];
 
       items.forEach((item, index) => {
         totalTaxIn += item.taxIn;
         const taxEx = Math.round(item.taxIn / 1.1);
 
-        // 区分セレクトボックス生成（既存データに未知の区分があればそれも選択肢に含める）
         const currentOptions = typeOptions.includes(item.type) ? typeOptions : [item.type, ...typeOptions];
         const selectHtml = currentOptions.map(opt =>
           `<option value="${escapeHtml(opt)}" ${opt === item.type ? 'selected' : ''}>${escapeHtml(opt)}</option>`
